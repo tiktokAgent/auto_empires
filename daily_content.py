@@ -9,6 +9,8 @@ from datetime import datetime, timezone, timedelta
 from groq import Groq
 
 PKT = timezone(timedelta(hours=5))
+TOPICS_FILE = "used_topics.json"
+
 NON_CHAT = ("whisper", "tts", "guard", "embed", "moderation", "speech", "audio", "transcrib", "orpheus", "playai")
 PREFERRED = [
     "openai/gpt-oss-120b",
@@ -25,7 +27,7 @@ FIXED_CHARACTER = (
     "Pixar-style realistic 3D animation, soft warm sunlight, rich cinematic textures, vertical 9:16."
 )
 
-ISLAMIC_TOPICS = [
+STARTER_ISLAMIC = [
     "Dua before eating food (Bismillah) and eating with the right hand",
     "Helping an elderly neighbor carry heavy grocery bags with a smile",
     "Saving water while making Wudu (ablution) — sunnah of no waste",
@@ -49,7 +51,7 @@ ISLAMIC_TOPICS = [
     "Listening quietly and respectfully when elders are speaking",
 ]
 
-HOW_IT_WORKS_TOPICS = [
+STARTER_TECH = [
     "How a 5-Speed Manual Car Gearbox Changes Speed Inside",
     "How a Padlock Opens Inside When You Turn the Key",
     "How a Jet Airplane Engine Pulls Air and Creates Massive Thrust",
@@ -105,37 +107,119 @@ def post_discord(text):
         time.sleep(0.8)
 
 
-def post_audio(filepath, caption):
+def post_attachments(file_paths, caption):
     url = get_webhook()
-    if not os.path.exists(filepath):
-        return
-    with open(filepath, "rb") as f:
-        r = requests.post(
-            url,
-            data={"content": caption},
-            files={"file": (os.path.basename(filepath), f, "audio/mpeg")},
-            timeout=45,
-        )
-    if r.status_code not in (200, 204):
-        print("Audio upload warning:", r.status_code, r.text[:200])
-    time.sleep(1.0)
+    handles = []
+    files = {}
+    try:
+        for i, fp in enumerate(file_paths):
+            if fp and os.path.exists(fp):
+                mime = "audio/mpeg" if fp.endswith(".mp3") else "text/plain"
+                fh = open(fp, "rb")
+                handles.append(fh)
+                files[f"file{i}"] = (os.path.basename(fp), fh, mime)
+        if not files:
+            return
+        r = requests.post(url, data={"content": caption}, files=files, timeout=45)
+        if r.status_code not in (200, 204):
+            print("Attachment upload warning:", r.status_code, r.text[:200])
+        time.sleep(1.0)
+    finally:
+        for fh in handles:
+            fh.close()
 
 
-async def _make_mp3(text, voice, rate, filepath):
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-    await comm.save(filepath)
+def fmt_srt_time(ticks):
+    ms = max(0, int(ticks // 10000))
+    h, rem = divmod(ms, 3600000)
+    m, rem = divmod(rem, 60000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def generate_mp3(text, voice, rate, filepath):
+def fmt_mmss(sec):
+    s = max(0, int(round(sec)))
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def build_srt_entries(word_events, sent_events, fallback_text):
+    """TikTok-style 4-word crisp subtitles (works on all edge-tts versions)."""
+    entries = []
+    if word_events:
+        buf, start_t, end_t = [], 0, 0
+        for ev in word_events:
+            w = (ev.get("text") or "").strip()
+            if not w:
+                continue
+            off, dur = int(ev.get("offset", 0)), int(ev.get("duration", 0))
+            if not buf:
+                start_t = off
+            buf.append(w)
+            end_t = off + dur
+            if len(buf) >= 4 or w.endswith((".", "!", "?", ",", ";", ":")):
+                entries.append((start_t, max(end_t, start_t + 2000000), " ".join(buf)))
+                buf = []
+        if buf:
+            entries.append((start_t, max(end_t, start_t + 2000000), " ".join(buf)))
+    elif sent_events:
+        for ev in sent_events:
+            txt = (ev.get("text") or "").strip()
+            if not txt:
+                continue
+            off, dur = int(ev.get("offset", 0)), max(int(ev.get("duration", 0)), 5000000)
+            words = txt.split()
+            if len(words) <= 5:
+                entries.append((off, off + dur, txt))
+            else:
+                chunks = [words[i:i + 4] for i in range(0, len(words), 4)]
+                step = dur // len(chunks)
+                for idx, ch in enumerate(chunks):
+                    s_t = off + idx * step
+                    e_t = off + dur if idx == len(chunks) - 1 else s_t + step
+                    entries.append((s_t, e_t, " ".join(ch)))
+    else:
+        words = fallback_text.split()
+        chunks = [words[i:i + 4] for i in range(0, len(words), 4)]
+        t_cursor = 0
+        for ch in chunks:
+            dur = max(12000000, len(ch) * 4000000)
+            entries.append((t_cursor, t_cursor + dur, " ".join(ch)))
+            t_cursor += dur
+    return entries
+
+
+async def _synthesize(clean_text, voice, rate, mp3_path, srt_path):
+    comm = edge_tts.Communicate(text=clean_text, voice=voice, rate=rate)
+    word_events, sent_events = [], []
+    with open(mp3_path, "wb") as f:
+        async for chunk in comm.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                f.write(chunk["data"])
+            elif ctype == "WordBoundary":
+                word_events.append(chunk)
+            elif ctype == "SentenceBoundary":
+                sent_events.append(chunk)
+
+    entries = build_srt_entries(word_events, sent_events, clean_text)
+    with open(srt_path, "w", encoding="utf-8") as sf:
+        for idx, (st, et, line) in enumerate(entries, 1):
+            sf.write(f"{idx}\n{fmt_srt_time(st)} --> {fmt_srt_time(et)}\n{line}\n\n")
+
+    dur_sec = (entries[-1][1] / 10_000_000.0) if entries else max(15.0, len(clean_text.split()) / 2.5)
+    return dur_sec
+
+
+def generate_audio_and_srt(text, voice, rate, mp3_path, srt_path):
     clean = re.sub(r"\s+", " ", (text or "").replace("*", "").replace("#", "")).strip()
     if len(clean) < 10:
-        return False
+        return False, 0.0
     try:
-        asyncio.run(_make_mp3(clean, voice, rate, filepath))
-        return True
+        dur = asyncio.run(_synthesize(clean, voice, rate, mp3_path, srt_path))
+        return True, dur
     except Exception as e:
-        print("TTS error:", e)
-        return False
+        print("TTS/SRT error:", e)
+        return False, 0.0
 
 
 def ask_groq_json(prompt):
@@ -165,75 +249,155 @@ def ask_groq_json(prompt):
     raise RuntimeError(f"Groq JSON fail: {last_err}")
 
 
-def send_pack_1tap(header, data, mp3_path, mp3_label):
+def load_used_topics():
+    if os.path.exists(TOPICS_FILE):
+        try:
+            with open(TOPICS_FILE, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                if isinstance(d, dict):
+                    return {"islamic": list(d.get("islamic", [])), "tech": list(d.get("tech", []))}
+        except Exception:
+            pass
+    return {"islamic": [], "tech": []}
+
+
+def save_used_topics(data):
+    with open(TOPICS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
+def pick_fresh_topic(category, starter_list, used_list):
+    used_lower = {u.lower().strip() for u in used_list}
+    for item in starter_list:
+        if item.lower().strip() not in used_lower:
+            return item
+
+    # Starter list mukammal hone ke baad AI hamesha naya non-repeating topic banayega
+    avoid = "; ".join(used_list[-40:])
+    if category == "islamic":
+        p = (
+            "Suggest 1 brand-new, heartwarming daily Islamic good habit or Sunnah etiquette for kids "
+            "(NOT a story, just a practical daily habit/dua). "
+            f"Do NOT repeat any of these: {avoid}. "
+            'Return strict JSON: {"topic": "..."}'
+        )
+    else:
+        p = (
+            "Suggest 1 brand-new, viral High-RPM 'How It Works' 3D engineering/mechanical/everyday-tech explainer topic "
+            "that looks amazing as a 3D cutaway illustration. "
+            f"Do NOT repeat any of these: {avoid}. "
+            'Return strict JSON: {"topic": "How ..."}'
+        )
+    res = ask_groq_json(p)
+    return str(res.get("topic") or starter_list[0]).strip()
+
+
+def send_pack(header, data, mp3_path, srt_path, dur_sec, label):
+    scenes = data.get("scenes") or []
+    n_scenes = max(1, len(scenes))
+    per_scene = (dur_sec / n_scenes) if dur_sec > 0 else 8.0
+
+    timing_lines = []
+    for i in range(n_scenes):
+        t1 = i * per_scene
+        t2 = (i + 1) * per_scene
+        timing_lines.append(f"• Scene {i + 1}: `{fmt_mmss(t1)} – {fmt_mmss(t2)}` ({per_scene:.1f}s)")
+
     post_discord(
         f"{header}\n"
         f"**Title:** {data.get('title', '')}\n"
+        f"🖼️ **Viral Cover Text (Thumbnail par likhein):** `{data.get('cover_text', '')}`\n"
+        f"⏱️ **Audio Length:** `{dur_sec:.1f}s` | **CapCut Scene Timings:**\n" + "\n".join(timing_lines) + "\n\n"
         f"**Voiceover Script (1-Tap Copy):**\n```text\n{data.get('voiceover', '')}\n```"
     )
-    scenes = data.get("scenes") or []
+
     for idx, sc in enumerate(scenes, 1):
+        t1 = (idx - 1) * per_scene
+        t2 = idx * per_scene
         prompt_txt = (sc.get("image_prompt") or "").strip()
         motion_txt = (sc.get("capcut_note") or "").strip()
         post_discord(
-            f"**Scene {idx} Image Prompt (1-Tap Copy):**\n```text\n{prompt_txt}\n```\n"
+            f"**Scene {idx} Image Prompt** *(CapCut: `{fmt_mmss(t1)}–{fmt_mmss(t2)}`)*:\n"
+            f"```text\n{prompt_txt}\n```\n"
             f"🎬 *CapCut Effect:* {motion_txt}"
         )
+
     caption_txt = f"{data.get('caption', '')}\n{data.get('hashtags', '')}".strip()
     post_discord(f"**TikTok Caption & Hashtags (1-Tap Copy):**\n```text\n{caption_txt}\n```")
-    if mp3_path and os.path.exists(mp3_path):
-        post_audio(mp3_path, f"🎙️ **{mp3_label}** *(Download kar ke seedha CapCut mein lagayein)*")
+
+    files = [p for p in (mp3_path, srt_path) if p and os.path.exists(p)]
+    if files:
+        post_attachments(
+            files,
+            f"🎙️ **{label}**\n"
+            f"• **MP3** = Ready English Voiceover\n"
+            f"• **SRT** = Ready Synced Subtitles *(CapCut → Text → Import Captions mein dalein)*",
+        )
 
 
 def main():
     now = datetime.now(PKT)
-    day_idx = now.timetuple().tm_yday
-    islamic_topic = ISLAMIC_TOPICS[day_idx % len(ISLAMIC_TOPICS)]
-    tech_topic = HOW_IT_WORKS_TOPICS[day_idx % len(HOW_IT_WORKS_TOPICS)]
     date_str = now.strftime("%a %d %b %Y")
     tag = now.strftime("%Y-%m-%d")
 
-    # 1) Islamic 4-Clip Pack (100% English, Fixed Character, No Story)
+    used = load_used_topics()
+    islamic_topic = pick_fresh_topic("islamic", STARTER_ISLAMIC, used["islamic"])
+    tech_topic = pick_fresh_topic("tech", STARTER_TECH, used["tech"])
+
+    # 1) Islamic 4-Clip Pack
     p_islamic = (
         f"Create a heartwarming 100% ENGLISH 3D animated TikTok pack (NOT a long story—just 4 simple visual teaching clips) "
         f"on this daily Islamic good habit: {islamic_topic}.\n"
         f"FIXED CHARACTER (MUST include exact visual description in EVERY scene image_prompt): {FIXED_CHARACTER}\n"
         "Strict Rules: No depiction of Prophets/Sahaba/Angels. No music—only natural ambient sounds. Do not invent fake Hadith.\n"
         "Return strict JSON with keys:\n"
-        '{"title": "...", "voiceover": "45-55 words warm simple English narration, 4 clear sentences matching 4 clips, no stage directions", '
+        '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
+        '"voiceover": "45-55 words warm simple English narration, 4 clear sentences matching 4 clips, pure spoken words only", '
         '"scenes": [{"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", "capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
         '"caption": "short engaging English caption", "hashtags": "6 relevant hashtags"}'
     )
     islamic_data = ask_groq_json(p_islamic)
-    islamic_mp3 = f"Islamic_Rayyan_{tag}.mp3"
-    ok1 = generate_mp3(islamic_data.get("voiceover", ""), "en-US-AriaNeural", "-5%", islamic_mp3)
+    i_mp3, i_srt = f"Islamic_Rayyan_{tag}.mp3", f"Islamic_Rayyan_{tag}.srt"
+    ok1, dur1 = generate_audio_and_srt(islamic_data.get("voiceover", ""), "en-US-AriaNeural", "-5%", i_mp3, i_srt)
 
-    send_pack_1tap(
+    send_pack(
         f"🕌 **DAILY PACK 1 — ISLAMIC 3D CARTOON ({date_str})**\nTopic: **{islamic_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
         islamic_data,
-        islamic_mp3 if ok1 else None,
-        "Ready-Made English Voiceover (Islamic 3D — Little Rayyan)",
+        i_mp3 if ok1 else None,
+        i_srt if ok1 else None,
+        dur1,
+        "Islamic 3D — Audio (MP3) + Subtitles (SRT)",
     )
 
-    # 2) High-RPM "How It Works 3D" Pack (100% English, 65s, Zero Video Credits)
+    # 2) High-RPM "How It Works 3D" Pack
     p_tech = (
         f"Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) on: {tech_topic}.\n"
         "COST RULE: Zero AI video credits—creator uses 7 ultra-clean 3D cutaway / X-ray STILL IMAGES animated with CapCut Zoom/Pan.\n"
         "Return strict JSON with keys:\n"
-        '{"title": "...", "voiceover": "160-180 words crisp punchy English narration starting with a strong 3-second hook so audio exceeds 60 seconds for High RPM; pure spoken words only, no labels or brackets", '
+        '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
+        '"voiceover": "160-180 words crisp punchy English narration starting with a strong 3-second hook so audio exceeds 60 seconds for High RPM; pure spoken words only", '
         '"scenes": [{"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", "capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
         '"caption": "punchy English caption", "hashtags": "6 high-RPM hashtags"}'
     )
     tech_data = ask_groq_json(p_tech)
-    tech_mp3 = f"HowItWorks_3D_{tag}.mp3"
-    ok2 = generate_mp3(tech_data.get("voiceover", ""), "en-US-AndrewNeural", "+0%", tech_mp3)
+    t_mp3, t_srt = f"HowItWorks_3D_{tag}.mp3", f"HowItWorks_3D_{tag}.srt"
+    ok2, dur2 = generate_audio_and_srt(tech_data.get("voiceover", ""), "en-US-AndrewNeural", "+0%", t_mp3, t_srt)
 
-    send_pack_1tap(
+    send_pack(
         f"⚙️ **DAILY PACK 2 — HOW IT WORKS 3D / HIGH-RPM ({date_str})**\nTopic: **{tech_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
         tech_data,
-        tech_mp3 if ok2 else None,
-        "Ready-Made English Voiceover (How It Works 3D — 60s+ High RPM)",
+        t_mp3 if ok2 else None,
+        t_srt if ok2 else None,
+        dur2,
+        "How It Works 3D — Audio (MP3) + Subtitles (SRT)",
     )
+
+    # Record topics so they never repeat
+    if islamic_topic not in used["islamic"]:
+        used["islamic"].append(islamic_topic)
+    if tech_topic not in used["tech"]:
+        used["tech"].append(tech_topic)
+    save_used_topics(used)
 
 
 if __name__ == "__main__":
