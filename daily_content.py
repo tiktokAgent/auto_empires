@@ -1,7 +1,10 @@
 import os
 import re
+import json
 import time
+import asyncio
 import requests
+import edge_tts
 from datetime import datetime, timezone, timedelta
 from groq import Groq
 
@@ -71,12 +74,24 @@ HOW_IT_WORKS_TOPICS = [
 ]
 
 
-def post_discord(text):
-    url = os.getenv("DISCORD_WEBHOOK", "").strip()
+def get_webhook():
+    url = (os.getenv("CONTENT_WEBHOOK") or os.getenv("DISCORD_WEBHOOK") or "").strip()
     if not url:
-        raise RuntimeError("DISCORD_WEBHOOK secret nahi mili.")
+        raise RuntimeError("CONTENT_WEBHOOK ya DISCORD_WEBHOOK secret nahi mili.")
+    return url
+
+
+def post_discord(text):
+    url = get_webhook()
+    text = (text or "").strip()
+    if not text:
+        return
+    if len(text) <= 1900:
+        requests.post(url, json={"content": text}, timeout=20)
+        time.sleep(0.8)
+        return
     chunks, cur = [], ""
-    for line in (text or "").split("\n"):
+    for line in text.split("\n"):
         if len(cur) + len(line) + 1 > 1850:
             if cur.strip():
                 chunks.append(cur)
@@ -90,7 +105,40 @@ def post_discord(text):
         time.sleep(0.8)
 
 
-def ask_groq(prompt):
+def post_audio(filepath, caption):
+    url = get_webhook()
+    if not os.path.exists(filepath):
+        return
+    with open(filepath, "rb") as f:
+        r = requests.post(
+            url,
+            data={"content": caption},
+            files={"file": (os.path.basename(filepath), f, "audio/mpeg")},
+            timeout=45,
+        )
+    if r.status_code not in (200, 204):
+        print("Audio upload warning:", r.status_code, r.text[:200])
+    time.sleep(1.0)
+
+
+async def _make_mp3(text, voice, rate, filepath):
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+    await comm.save(filepath)
+
+
+def generate_mp3(text, voice, rate, filepath):
+    clean = re.sub(r"\s+", " ", (text or "").replace("*", "").replace("#", "")).strip()
+    if len(clean) < 10:
+        return False
+    try:
+        asyncio.run(_make_mp3(clean, voice, rate, filepath))
+        return True
+    except Exception as e:
+        print("TTS error:", e)
+        return False
+
+
+def ask_groq_json(prompt):
     key = os.getenv("GROQ_API_KEY", "").strip()
     client = Groq(api_key=key, timeout=60.0)
     models = [m.id for m in client.models.list().data if getattr(m, "active", True)]
@@ -99,12 +147,42 @@ def ask_groq(prompt):
     last_err = None
     for m in ranked[:8]:
         try:
-            r = client.chat.completions.create(model=m, messages=[{"role": "user", "content": prompt}])
-            out = r.choices[0].message.content or ""
-            return re.sub(r"<think>.*?</think>", "", out, flags=re.DOTALL | re.IGNORECASE).strip()
+            r = client.chat.completions.create(
+                model=m,
+                messages=[
+                    {"role": "system", "content": "Return ONLY valid JSON. No markdown, no extra text."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            raw = r.choices[0].message.content or ""
+            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE).strip()
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+            start, end = raw.find("{"), raw.rfind("}")
+            if start != -1 and end != -1:
+                return json.loads(raw[start:end + 1])
         except Exception as e:
             last_err = e
-    raise RuntimeError(f"Groq fail: {last_err}")
+    raise RuntimeError(f"Groq JSON fail: {last_err}")
+
+
+def send_pack_1tap(header, data, mp3_path, mp3_label):
+    post_discord(
+        f"{header}\n"
+        f"**Title:** {data.get('title', '')}\n"
+        f"**Voiceover Script (1-Tap Copy):**\n```text\n{data.get('voiceover', '')}\n```"
+    )
+    scenes = data.get("scenes") or []
+    for idx, sc in enumerate(scenes, 1):
+        prompt_txt = (sc.get("image_prompt") or "").strip()
+        motion_txt = (sc.get("capcut_note") or "").strip()
+        post_discord(
+            f"**Scene {idx} Image Prompt (1-Tap Copy):**\n```text\n{prompt_txt}\n```\n"
+            f"🎬 *CapCut Effect:* {motion_txt}"
+        )
+    caption_txt = f"{data.get('caption', '')}\n{data.get('hashtags', '')}".strip()
+    post_discord(f"**TikTok Caption & Hashtags (1-Tap Copy):**\n```text\n{caption_txt}\n```")
+    if mp3_path and os.path.exists(mp3_path):
+        post_audio(mp3_path, f"🎙️ **{mp3_label}** *(Download kar ke seedha CapCut mein lagayein)*")
 
 
 def main():
@@ -113,53 +191,48 @@ def main():
     islamic_topic = ISLAMIC_TOPICS[day_idx % len(ISLAMIC_TOPICS)]
     tech_topic = HOW_IT_WORKS_TOPICS[day_idx % len(HOW_IT_WORKS_TOPICS)]
     date_str = now.strftime("%a %d %b %Y")
+    tag = now.strftime("%Y-%m-%d")
 
+    # 1) Islamic 4-Clip Pack (100% English, Fixed Character, No Story)
     p_islamic = (
-        "Create a short, heartwarming 100% ENGLISH 3D animated TikTok pack (NOT a long story—just 4 simple visual teaching clips) "
-        f"on this daily Islamic good habit: {islamic_topic}.\n\n"
-        f"FIXED CHARACTER (paste exact look in every image prompt): {FIXED_CHARACTER}\n"
-        "Strict Rules: No depiction of Prophets/Sahaba/Angels. No music—only natural peaceful ambient sounds. "
-        "Keep English simple, warm, and authentic. Do not invent fake Hadith references.\n\n"
-        "Output EXACTLY:\n"
-        "TITLE:\n"
-        "ENGLISH VOICEOVER (40-50 words, calm warm kids narrator, 4 short sentences matching 4 clips):\n"
-        "CLIP 1 IMAGE PROMPT (include fixed character + action + lighting, vertical 9:16, no text):\n"
-        "CLIP 1 CAPCUT/MOTION NOTE (1 short line):\n"
-        "CLIP 2 IMAGE PROMPT:\n"
-        "CLIP 2 CAPCUT/MOTION NOTE:\n"
-        "CLIP 3 IMAGE PROMPT:\n"
-        "CLIP 3 CAPCUT/MOTION NOTE:\n"
-        "CLIP 4 IMAGE PROMPT:\n"
-        "CLIP 4 CAPCUT/MOTION NOTE:\n"
-        "TIKTOK CAPTION & 6 HASHTAGS:"
+        f"Create a heartwarming 100% ENGLISH 3D animated TikTok pack (NOT a long story—just 4 simple visual teaching clips) "
+        f"on this daily Islamic good habit: {islamic_topic}.\n"
+        f"FIXED CHARACTER (MUST include exact visual description in EVERY scene image_prompt): {FIXED_CHARACTER}\n"
+        "Strict Rules: No depiction of Prophets/Sahaba/Angels. No music—only natural ambient sounds. Do not invent fake Hadith.\n"
+        "Return strict JSON with keys:\n"
+        '{"title": "...", "voiceover": "45-55 words warm simple English narration, 4 clear sentences matching 4 clips, no stage directions", '
+        '"scenes": [{"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", "capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
+        '"caption": "short engaging English caption", "hashtags": "6 relevant hashtags"}'
     )
-    islamic_pack = ask_groq(p_islamic)
+    islamic_data = ask_groq_json(p_islamic)
+    islamic_mp3 = f"Islamic_Rayyan_{tag}.mp3"
+    ok1 = generate_mp3(islamic_data.get("voiceover", ""), "en-US-AriaNeural", "-5%", islamic_mp3)
 
+    send_pack_1tap(
+        f"🕌 **DAILY PACK 1 — ISLAMIC 3D CARTOON ({date_str})**\nTopic: **{islamic_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
+        islamic_data,
+        islamic_mp3 if ok1 else None,
+        "Ready-Made English Voiceover (Islamic 3D — Little Rayyan)",
+    )
+
+    # 2) High-RPM "How It Works 3D" Pack (100% English, 65s, Zero Video Credits)
     p_tech = (
-        "Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) "
-        f"on: {tech_topic}.\n"
-        "CRITICAL COST RULE: The creator uses ZERO expensive AI video credits. They generate ultra-clean 3D cutaway / X-ray "
-        "STILL IMAGES (free tools) and animate them in CapCut using Zoom-In, Pan, and Pop transitions.\n\n"
-        "Output EXACTLY:\n"
-        "HOOK (first 3 seconds):\n"
-        "ENGLISH VOICEOVER SCRIPT (155-175 words so final video exceeds 60 seconds for High RPM; crisp punchy sentences):\n"
-        "7 SCENES — For Scene 1 to Scene 7 write:\n"
-        "  SCENE k IMAGE PROMPT: ultra-detailed realistic 3D technical cutaway / cross-section illustration on dark studio background, "
-        "glowing highlight on active mechanical part, studio rim lighting, vertical 9:16, no text, no watermark.\n"
-        "  SCENE k CAPCUT EFFECT: (e.g., Slow Zoom In 100%->118% + subtle mechanical click SFX)\n"
-        "TIKTOK CAPTION & 6 HIGH-RPM HASHTAGS:"
+        f"Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) on: {tech_topic}.\n"
+        "COST RULE: Zero AI video credits—creator uses 7 ultra-clean 3D cutaway / X-ray STILL IMAGES animated with CapCut Zoom/Pan.\n"
+        "Return strict JSON with keys:\n"
+        '{"title": "...", "voiceover": "160-180 words crisp punchy English narration starting with a strong 3-second hook so audio exceeds 60 seconds for High RPM; pure spoken words only, no labels or brackets", '
+        '"scenes": [{"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", "capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
+        '"caption": "punchy English caption", "hashtags": "6 high-RPM hashtags"}'
     )
-    tech_pack = ask_groq(p_tech)
+    tech_data = ask_groq_json(p_tech)
+    tech_mp3 = f"HowItWorks_3D_{tag}.mp3"
+    ok2 = generate_mp3(tech_data.get("voiceover", ""), "en-US-AndrewNeural", "+0%", tech_mp3)
 
-    post_discord(
-        f"🕌 **DAILY PACK 1 — ISLAMIC 3D CARTOON ({date_str})**\n"
-        f"Topic: **{islamic_topic}**\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━\n{islamic_pack}"
-    )
-    post_discord(
-        f"⚙️ **DAILY PACK 2 — HOW IT WORKS 3D / HIGH-RPM ({date_str})**\n"
-        f"Topic: **{tech_topic}** *(Zero Video Credits — Images + CapCut Zoom)*\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━\n{tech_pack}"
+    send_pack_1tap(
+        f"⚙️ **DAILY PACK 2 — HOW IT WORKS 3D / HIGH-RPM ({date_str})**\nTopic: **{tech_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
+        tech_data,
+        tech_mp3 if ok2 else None,
+        "Ready-Made English Voiceover (How It Works 3D — 60s+ High RPM)",
     )
 
 
