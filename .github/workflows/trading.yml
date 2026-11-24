@@ -18,6 +18,9 @@ jobs:
       - run: pip install requests groq
       - env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          TRADING_WEBHOOK: ${{ secrets.TRADING_WEBHOOK }}
+          ACCOUNT_BALANCE: ${{ secrets.ACCOUNT_BALANCE }}
+          RISK_USD: ${{ secrets.RISK_USD }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python trading_alert.py
