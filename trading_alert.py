@@ -7,9 +7,9 @@ from groq import Groq
 
 PKT = timezone(timedelta(hours=5))
 
-# Apnay MT5 Demo ya Live account ke mutabiq balance aur per-trade risk set karein
-ACCOUNT_BALANCE = 1000.0
-RISK_USD = 20.0          # 2% risk on $1,000 (ya $10,000 demo par $75-$100 rakh sakte hain)
+# GitHub Secrets se ya yahan default se balance/risk set hota hai
+ACCOUNT_BALANCE = float(os.getenv("ACCOUNT_BALANCE") or 1000.0)
+RISK_USD = float(os.getenv("RISK_USD") or 20.0)
 
 ASSETS = {
     "GOLD": {"name": "Gold (XAU/USD)", "symbol": "GC=F", "spot": "XAU", "contract": 100.0, "digits": 2},
@@ -27,10 +27,15 @@ PREFERRED = [
 ]
 
 
-def post_discord(text):
-    url = os.getenv("DISCORD_WEBHOOK", "").strip()
+def get_webhook():
+    url = (os.getenv("TRADING_WEBHOOK") or os.getenv("DISCORD_WEBHOOK") or "").strip()
     if not url:
-        raise RuntimeError("DISCORD_WEBHOOK secret nahi mili.")
+        raise RuntimeError("TRADING_WEBHOOK ya DISCORD_WEBHOOK secret nahi mili.")
+    return url
+
+
+def post_discord(text):
+    url = get_webhook()
     chunks, cur = [], ""
     for line in (text or "").split("\n"):
         if len(cur) + len(line) + 1 > 1850:
@@ -69,18 +74,74 @@ def ask_groq(prompt):
 
 def ask_auditor(prompt):
     key = os.getenv("GEMINI_API_KEY", "").strip()
-    if key:
+    if not key:
+        return ask_groq(prompt), "Groq Strict Auditor (GEMINI_API_KEY not set)"
+
+    last_err = "unknown"
+    for model in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"):
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
             r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=45)
             if r.status_code == 200:
                 parts = r.json()["candidates"][0]["content"]["parts"]
                 txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
                 if txt:
-                    return txt, "Gemini 2.5 Flash"
+                    return txt, f"Gemini ({model})"
+            else:
+                err_msg = ""
+                try:
+                    err_msg = r.json().get("error", {}).get("message", "")[:90]
+                except Exception:
+                    pass
+                last_err = f"{model} HTTP {r.status_code} {err_msg}".strip()
         except Exception as e:
-            print("Gemini fallback:", e)
-    return ask_groq(prompt), "Groq Strict Auditor"
+            last_err = str(e)[:90]
+
+    print("Gemini fallback reason:", last_err)
+    return ask_groq(prompt), f"Groq Fallback ({last_err})"
+
+
+def fetch_usd_news(now_pkt):
+    """ForexFactory live feed se aaj ki High-Impact (Red) USD news check karta hai."""
+    url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        r = requests.get(url, headers=headers, timeout=15)
+        if r.status_code != 200:
+            return "News feed temporarily unavailable (manual check recommended).", False
+        events = r.json()
+        today_red = []
+        danger = False
+        danger_titles = []
+        for ev in events:
+            if (ev.get("country") or "").upper() != "USD":
+                continue
+            if (ev.get("impact") or "").lower() != "high":
+                continue
+            raw_date = ev.get("date")
+            if not raw_date:
+                continue
+            try:
+                ev_dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).astimezone(PKT)
+            except Exception:
+                continue
+            diff_min = (ev_dt - now_pkt).total_seconds() / 60.0
+            if ev_dt.date() == now_pkt.date():
+                t_str = ev_dt.strftime("%I:%M %p PKT")
+                today_red.append(f"• **{t_str}** — {ev.get('title', 'USD News')}")
+            if -60 <= diff_min <= 90:
+                danger = True
+                danger_titles.append(f"{ev.get('title')} at {ev_dt.strftime('%I:%M %p PKT')}")
+
+        if not today_red:
+            return "✅ Aaj koi High-Impact (Red) USD news nahi hai.", False
+
+        summary = "\n".join(today_red)
+        if danger:
+            summary += "\n🚨 **DANGER WINDOW:** " + ", ".join(danger_titles) + " (±90 min mein trade avoid karein!)"
+        return summary, danger
+    except Exception as e:
+        return f"News feed check error ({str(e)[:60]}) — manual ForexFactory check karein.", False
 
 
 def fetch_spot_price(code):
@@ -215,11 +276,18 @@ def snapshot(key):
 def main():
     now = datetime.now(PKT)
     now_str = now.strftime("%a %d %b %Y — %I:%M %p PKT")
+    news_text, news_danger = fetch_usd_news(now)
+
     rollover_warning = (
-        "NOTE: It is currently near the 3:00-4:30 AM PKT daily rollover/open window where spreads widen. "
-        "Recommend a LIMIT ORDER or waiting until 4:30 AM PKT before clicking market entry."
+        "NOTE: Near 3:00-4:30 AM PKT daily rollover/open window where spreads widen. "
+        "Recommend LIMIT ORDER or waiting until 4:30 AM PKT."
         if (now.hour == 3 or (now.hour == 4 and now.minute < 35))
         else "Normal session liquidity window."
+    )
+    news_rule = (
+        "CRITICAL: High-Impact USD news is within 90 minutes! You MUST set ACTION to NO TRADE (WAIT) until news passes."
+        if news_danger
+        else "No imminent red USD news in the next 90 minutes."
     )
 
     snaps = [s for s in (snapshot("GOLD"), snapshot("SILVER")) if s]
@@ -231,18 +299,20 @@ def main():
     p1 = (
         "You are an institutional Gold (XAU/USD) and Silver (XAG/USD) analyst advising a trader on MT5 who DOES NOT read charts manually.\n"
         f"Current Time: {now_str}. {rollover_warning}\n"
-        f"Reference Account: ${ACCOUNT_BALANCE:.0f} (Risk per trade: ${RISK_USD:.0f}, i.e., 2%).\n"
+        f"News Status: {news_rule}\n"
+        f"Trader Account Balance: ${ACCOUNT_BALANCE:.2f} | Target Risk Per Trade: ${RISK_USD:.2f} ({RISK_USD / ACCOUNT_BALANCE * 100:.2f}%).\n"
         "Strict Rules: Pick AT MOST ONE pair (Gold OR Silver, NEVER both). Minimum 1:2 Risk-to-Reward. Hold > 5 minutes.\n"
-        "If Daily/4H/1H conflict or setup is choppy, output NO TRADE.\n\n"
+        "Calculate exact Lot Size using formula: Lot = Risk_USD / (SL_distance * ContractSize), where Gold=100oz, Silver=5000oz (minimum 0.01 lot).\n"
+        "If Daily/4H/1H conflict, news danger is active, or setup is choppy, output NO TRADE.\n\n"
         f"LIVE MARKET DATA:\n{market_text}\n\n"
         "Give a super clear, beginner-friendly MT5 trade card:\n"
         "ACTION: BUY / SELL / NO TRADE (WAIT)\n"
         "PAIR: GOLD or SILVER (or NONE)\n"
-        "ORDER TYPE: Market Now / Limit Order / Wait till 4:30 AM PKT\n"
+        "ORDER TYPE: Market Now / Limit Order / Wait\n"
         "ENTRY: <exact price>\n"
         "STOP LOSS: <exact price> (SL distance in $)\n"
         "TAKE PROFIT (1:2): <exact price>\n"
-        "LOT SIZE GUIDE: <exact lot for $20 risk AND for $50 risk, assuming Gold=100oz, Silver=5000oz; minimum 0.01 lot>\n"
+        f"LOT SIZE (for ${RISK_USD:.0f} risk): <exact lot size, min 0.01>\n"
         "WHY (2 short lines): <simple reason>\n"
         "URDU INSTRUCTION: <2-3 simple lines in Roman Urdu telling the trader exact step to do on MT5>"
     )
@@ -250,7 +320,8 @@ def main():
 
     p2 = (
         "You are a strict Risk Manager auditing a proposed Gold/Silver trade.\n"
-        "Reject if stop-loss is too tight (<1x 15m ATR), counter-trend on 4H, or weak R:R.\n\n"
+        f"News Status: {news_rule}\n"
+        "Reject if news danger is active, stop-loss is too tight (<1x 15m ATR), counter-trend on 4H, or weak R:R.\n\n"
         f"LIVE DATA:\n{market_text}\n\nPROPOSAL:\n{stage1}\n\n"
         "Output ONLY:\n"
         "FINAL VERDICT: APPROVED or REJECTED (WAIT)\n"
@@ -262,11 +333,14 @@ def main():
 
     msg = (
         f"🔔 **GOLD & SILVER AUTO ALERT — {now_str}**\n"
+        f"💼 Account: **${ACCOUNT_BALANCE:,.0f}** | Risk/Trade: **${RISK_USD:,.0f}**\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📊 **Trade Plan (Analyst)**\n{stage1}\n\n"
+        f"📰 **Today's High-Impact USD News (Auto-Checked)**\n{news_text}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📊 **Trade Plan (Groq Analyst)**\n{stage1}\n\n"
         f"🛡️ **Risk Check ({auditor})**\n{stage2}\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"⚠️ *Entry se pehle ForexFactory par red USD news check karein aur hamesha Stop-Loss zaroor lagayein.*"
+        f"⚠️ *Hamesha Stop-Loss zaroor lagayein aur trade ko 1 minute se pehle close na karein.*"
     )
     post_discord(msg)
 
