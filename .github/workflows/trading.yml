@@ -1,0 +1,23 @@
+name: Gold & Silver Trading Alerts
+
+on:
+  schedule:
+    - cron: '45 22 * * 0-4'   # 3:45 AM PKT (Mon-Fri — Daily Close / Market Open Prep)
+    - cron: '30 7 * * 1-5'    # 12:30 PM PKT (Mon-Fri — London Pre-Open)
+    - cron: '30 12 * * 1-5'   # 5:30 PM PKT (Mon-Fri — New York Pre-Open)
+  workflow_dispatch:
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests groq
+      - env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python trading_alert.py
