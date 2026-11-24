@@ -1,0 +1,20 @@
+name: Daily TikTok Content Packs
+
+on:
+  schedule:
+    - cron: '0 3 * * *'       # Rozana 8:00 AM PKT
+  workflow_dispatch:
+
+jobs:
+  content:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests groq
+      - env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python daily_content.py
