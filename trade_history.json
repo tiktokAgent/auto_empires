@@ -1,23 +1,11 @@
 {
   "stats": {
     "wins": 3,
-    "losses": 0,
+    "losses": 1,
     "expired": 0,
-    "net_r": 7.19
+    "net_r": 6.19
   },
-  "open_trades": [
-    {
-      "id": "2026-11-25_2306",
-      "time_pkt": "Wed 25 Nov 2026 \u2014 11:06 PM PKT",
-      "ts": 1795630010,
-      "pair": "SILVER",
-      "action": "SELL",
-      "entry": 39.74,
-      "sl": 40.2,
-      "tp": 38.8,
-      "rr": 2.04
-    }
-  ],
+  "open_trades": [],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
@@ -54,6 +42,18 @@
       "tp": 38.94,
       "rr": 2.0,
       "result": "WIN (+2.0R)"
+    },
+    {
+      "id": "2026-11-25_2306",
+      "time_pkt": "Wed 25 Nov 2026 \u2014 11:06 PM PKT",
+      "ts": 1795630010,
+      "pair": "SILVER",
+      "action": "SELL",
+      "entry": 39.74,
+      "sl": 40.2,
+      "tp": 38.8,
+      "rr": 2.04,
+      "result": "LOSS (-1.0R)"
     }
   ]
 }
