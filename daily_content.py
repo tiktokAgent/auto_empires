@@ -143,7 +143,6 @@ def fmt_mmss(sec):
 
 
 def build_srt_entries(word_events, sent_events, fallback_text):
-    """TikTok-style 4-word crisp subtitles (works on all edge-tts versions)."""
     entries = []
     if word_events:
         buf, start_t, end_t = [], 0, 0
@@ -272,7 +271,6 @@ def pick_fresh_topic(category, starter_list, used_list):
         if item.lower().strip() not in used_lower:
             return item
 
-    # Starter list mukammal hone ke baad AI hamesha naya non-repeating topic banayega
     avoid = "; ".join(used_list[-40:])
     if category == "islamic":
         p = (
@@ -315,10 +313,13 @@ def send_pack(header, data, mp3_path, srt_path, dur_sec, label):
         t1 = (idx - 1) * per_scene
         t2 = idx * per_scene
         prompt_txt = (sc.get("image_prompt") or "").strip()
+        motion_prompt_txt = (sc.get("motion_prompt") or "").strip()
         motion_txt = (sc.get("capcut_note") or "").strip()
         post_discord(
             f"**Scene {idx} Image Prompt** *(CapCut: `{fmt_mmss(t1)}–{fmt_mmss(t2)}`)*:\n"
             f"```text\n{prompt_txt}\n```\n"
+            f"**Scene {idx} Motion Prompt** *(Google Flow / Simple Motion Tool)*:\n"
+            f"```text\n{motion_prompt_txt}\n```\n"
             f"🎬 *CapCut Effect:* {motion_txt}"
         )
 
@@ -350,10 +351,14 @@ def main():
         f"on this daily Islamic good habit: {islamic_topic}.\n"
         f"FIXED CHARACTER (MUST include exact visual description in EVERY scene image_prompt): {FIXED_CHARACTER}\n"
         "Strict Rules: No depiction of Prophets/Sahaba/Angels. No music—only natural ambient sounds. Do not invent fake Hadith.\n"
+        "For motion_prompt: write a concise 1-2 sentence prompt for Google Flow / simple image-to-video motion tools "
+        "(gentle slow camera push-in or pan, natural character breathing/blink/hand movement, smooth stable motion, no text).\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
         '"voiceover": "45-55 words warm simple English narration, 4 clear sentences matching 4 clips, pure spoken words only", '
-        '"scenes": [{"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", "capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
+        '"scenes": [{"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", '
+        '"motion_prompt": "simple smooth camera and gentle character motion prompt for Google Flow, no text", '
+        '"capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
         '"caption": "short engaging English caption", "hashtags": "6 relevant hashtags"}'
     )
     islamic_data = ask_groq_json(p_islamic)
@@ -372,11 +377,16 @@ def main():
     # 2) High-RPM "How It Works 3D" Pack
     p_tech = (
         f"Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) on: {tech_topic}.\n"
-        "COST RULE: Zero AI video credits—creator uses 7 ultra-clean 3D cutaway / X-ray STILL IMAGES animated with CapCut Zoom/Pan.\n"
+        "Workflow Rule: Creator generates 7 ultra-clean 3D cutaway / X-ray STILL IMAGES first, then animates them with simple "
+        "motion prompts in Google Flow / low-cost motion tools or CapCut zoom/pan.\n"
+        "For motion_prompt: write a concise 1-2 sentence motion prompt for Google Flow / simple image-to-video tools "
+        "(slow steady camera orbit/push-in, realistic internal mechanical/fluid/energy flow motion, clean stable framing, no text).\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
         '"voiceover": "160-180 words crisp punchy English narration starting with a strong 3-second hook so audio exceeds 60 seconds for High RPM; pure spoken words only", '
-        '"scenes": [{"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", "capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
+        '"scenes": [{"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", '
+        '"motion_prompt": "simple smooth camera and mechanical/energy motion prompt for Google Flow, clean stable 3D cutaway, no text", '
+        '"capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
         '"caption": "punchy English caption", "hashtags": "6 high-RPM hashtags"}'
     )
     tech_data = ask_groq_json(p_tech)
@@ -392,7 +402,6 @@ def main():
         "How It Works 3D — Audio (MP3) + Subtitles (SRT)",
     )
 
-    # Record topics so they never repeat
     if islamic_topic not in used["islamic"]:
         used["islamic"].append(islamic_topic)
     if tech_topic not in used["tech"]:
