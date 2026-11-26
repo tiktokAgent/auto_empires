@@ -6,11 +6,16 @@ import requests
 from datetime import datetime, timezone, timedelta
 from groq import Groq
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
 PKT = timezone(timedelta(hours=5))
 HISTORY_FILE = "trade_history.json"
 
 ACCOUNT_BALANCE = float(os.getenv("ACCOUNT_BALANCE") or 1000.0)
 RISK_USD = float(os.getenv("RISK_USD") or 20.0)
+MAX_DAILY_LOSS_R = float(os.getenv("MAX_DAILY_LOSS_R") or 2.0)
 
 ASSETS = {
     "GOLD": {"name": "Gold (XAU/USD)", "symbol": "GC=F", "spot": "XAU", "contract": 100.0, "digits": 2},
@@ -35,7 +40,7 @@ def get_webhook():
     return url
 
 
-def post_discord(text):
+def post_discord(text, image_path=None, image_caption=""):
     url = get_webhook()
     chunks, cur = [], ""
     for line in (text or "").split("\n"):
@@ -53,6 +58,18 @@ def post_discord(text):
             print("Discord post warning:", r.status_code, r.text[:200])
         time.sleep(0.8)
 
+    if image_path and os.path.exists(image_path):
+        with open(image_path, "rb") as fh:
+            r = requests.post(
+                url,
+                data={"content": image_caption or "📊 **1H Setup Chart**"},
+                files={"file": (os.path.basename(image_path), fh, "image/png")},
+                timeout=30,
+            )
+            if r.status_code not in (200, 204):
+                print("Chart upload warning:", r.status_code, r.text[:200])
+        time.sleep(0.8)
+
 
 def load_history():
     default = {"stats": {"wins": 0, "losses": 0, "expired": 0, "net_r": 0.0}, "open_trades": [], "closed_trades": []}
@@ -62,6 +79,8 @@ def load_history():
         with open(HISTORY_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
             if isinstance(data, dict) and "stats" in data:
+                data.setdefault("open_trades", [])
+                data.setdefault("closed_trades", [])
                 return data
     except Exception:
         pass
@@ -109,7 +128,7 @@ def ask_groq_json(prompt):
 def ask_auditor_json(prompt):
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
-        return ask_groq_json(prompt), "Groq Strict Auditor (GEMINI_API_KEY not set)"
+        return ask_groq_json(prompt), "Groq Strict Auditor"
 
     last_err = "unknown"
     sys_prompt = "Return ONLY valid JSON with no extra text.\n\n" + prompt
@@ -142,9 +161,9 @@ def fetch_usd_news(now_pkt):
     try:
         r = requests.get(url, headers=headers, timeout=15)
         if r.status_code != 200:
-            return "News feed temporarily unavailable (manual check recommended).", False
+            return "News feed temporarily unavailable.", False, "Weekly news feed unavailable."
         events = r.json()
-        today_red, danger_titles = [], []
+        today_red, danger_titles, week_red = [], [], []
         danger = False
         for ev in events:
             if (ev.get("country") or "").upper() != "USD":
@@ -158,20 +177,26 @@ def fetch_usd_news(now_pkt):
                 ev_dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).astimezone(PKT)
             except Exception:
                 continue
+            week_red.append((ev_dt, f"• **{ev_dt.strftime('%a %d %b — %I:%M %p PKT')}** — {ev.get('title', 'USD News')}"))
             diff_min = (ev_dt - now_pkt).total_seconds() / 60.0
             if ev_dt.date() == now_pkt.date():
                 today_red.append(f"• **{ev_dt.strftime('%I:%M %p PKT')}** — {ev.get('title', 'USD News')}")
             if -60 <= diff_min <= 90:
                 danger = True
                 danger_titles.append(f"{ev.get('title')} at {ev_dt.strftime('%I:%M %p PKT')}")
+
+        week_red.sort(key=lambda x: x[0])
+        week_summary = "\n".join(x[1] for x in week_red) if week_red else "✅ Is haftay koi High-Impact (Red) USD news scheduled nahi hai."
+
         if not today_red:
-            return "✅ Aaj koi High-Impact (Red) USD news nahi hai.", False
+            return "✅ Aaj koi High-Impact (Red) USD news nahi hai.", False, week_summary
         summary = "\n".join(today_red)
         if danger:
             summary += "\n🚨 **DANGER WINDOW:** " + ", ".join(danger_titles) + " (±90 min mein trade avoid karein!)"
-        return summary, danger
+        return summary, danger, week_summary
     except Exception as e:
-        return f"News feed check error ({str(e)[:60]}) — manual ForexFactory check karein.", False
+        err_s = f"News check error ({str(e)[:50]})"
+        return err_s, False, err_s
 
 
 def fetch_spot_price(code):
@@ -227,6 +252,16 @@ def resample(candles, n):
         ch = candles[i:i + n]
         out.append((ch[0][0], max(x[1] for x in ch), min(x[2] for x in ch), ch[-1][3]))
     return out if len(out) >= 10 else candles
+
+
+def calc_ema_series(vals, p):
+    if not vals:
+        return []
+    k = 2.0 / (p + 1.0)
+    out = [vals[0]]
+    for v in vals[1:]:
+        out.append(v * k + out[-1] * (1.0 - k))
+    return out
 
 
 def calc_ema(vals, p):
@@ -306,13 +341,81 @@ def load_asset_data(key):
         f"Current Price: {t15['p']:.{d}f}\n"
         f"[DAILY] Trend: {t1d['trend']} | EMA20: {t1d['e20']:.{d}f} | RSI: {t1d['rsi']:.1f} | Sup: {t1d['sup']:.{d}f} | Res: {t1d['res']:.{d}f}\n"
         f"[4H] Trend: {t4h['trend']} | EMA20: {t4h['e20']:.{d}f} | EMA50: {t4h['e50']:.{d}f} | RSI: {t4h['rsi']:.1f} | ATR: {t4h['atr']:.{d}f} | Sup: {t4h['sup']:.{d}f} | Res: {t4h['res']:.{d}f}\n"
-        f"[1H] Trend: {t1h['trend']} | EMA20: {t1h['e20']:.{d}f} | EMA50: {t1h['e50']:.{d}f} | EMA200: {t1h['e200']:.{d}f} | RSI: {t1h['rsi']:.1f} | ATR: {t1h['atr']:.{d}f}\n"
+        f"[1H] Trend: {t1h['trend']} | EMA20: {t1h['e20']:.{d}f} | EMA50: {t1h['e50']:.{d}f} | EMA200: {t1h['e200']:.{d}f} | RSI: {t1h['rsi']:.1f} | ATR: {t1h['atr']:.{d}f} | Sup: {t1h['sup']:.{d}f} | Res: {t1h['res']:.{d}f}\n"
         f"[15M] Trend: {t15['trend']} | EMA20: {t15['e20']:.{d}f} | RSI: {t15['rsi']:.1f} | ATR: {t15['atr']:.{d}f}\n"
     )
-    return {"text": text, "c15_ts": c15_ts, "offset": offset, "price": t15["p"]}
+    return {
+        "text": text,
+        "c1h": c1h,
+        "c15_ts": c15_ts,
+        "offset": offset,
+        "price": t15["p"],
+        "t1h": t1h,
+    }
 
 
-def evaluate_open_trades(history, market_map, now_ts):
+def generate_chart_png(pair_key, mdata, action="NO TRADE", entry=None, sl=None, tp=None, valid_levels=False):
+    try:
+        info = ASSETS[pair_key]
+        d = info["digits"]
+        offset = mdata["offset"]
+        raw_c1h = mdata["c1h"][-60:]
+        candles = [(o + offset, h + offset, l + offset, c + offset) for o, h, l, c in raw_c1h]
+        closes = [c[3] for c in candles]
+        ema20 = calc_ema_series(closes, 20)
+        ema50 = calc_ema_series(closes, 50)
+
+        fig, ax = plt.subplots(figsize=(10, 5.2), dpi=130)
+        fig.patch.set_facecolor("#131722")
+        ax.set_facecolor("#131722")
+
+        for idx, (o, h, l, c) in enumerate(candles):
+            color = "#26a69a" if c >= o else "#ef5350"
+            ax.plot([idx, idx], [l, h], color=color, linewidth=1.1, zorder=2)
+            body_lo = min(o, c)
+            body_h = max(abs(c - o), (h - l) * 0.03 + 1e-6)
+            ax.bar(idx, body_h, bottom=body_lo, width=0.62, color=color, edgecolor=color, zorder=3)
+
+        xs = list(range(len(candles)))
+        ax.plot(xs, ema20, color="#29b6f6", linewidth=1.2, alpha=0.85, label="EMA 20")
+        ax.plot(xs, ema50, color="#ffa726", linewidth=1.2, alpha=0.85, label="EMA 50")
+
+        live_p = mdata["price"]
+        ax.axhline(live_p, color="#b2b5be", linestyle=":", linewidth=1.0, alpha=0.8, label=f"Live: {live_p:.{d}f}")
+
+        if valid_levels and action in ("BUY", "SELL") and None not in (entry, sl, tp):
+            ax.axhline(entry, color="#2196f3", linestyle="-", linewidth=1.6, label=f"ENTRY: {entry:.{d}f}")
+            ax.axhline(sl, color="#ff5252", linestyle="--", linewidth=1.6, label=f"SL: {sl:.{d}f}")
+            ax.axhline(tp, color="#00e676", linestyle="--", linewidth=1.6, label=f"TP: {tp:.{d}f}")
+            title_txt = f"{info['name']} — 1H Chart | {action} SETUP"
+        else:
+            sup = mdata["t1h"]["sup"]
+            res = mdata["t1h"]["res"]
+            ax.axhline(res, color="#ff5252", linestyle="--", linewidth=1.2, alpha=0.8, label=f"1H Res: {res:.{d}f}")
+            ax.axhline(sup, color="#00e676", linestyle="--", linewidth=1.2, alpha=0.8, label=f"1H Sup: {sup:.{d}f}")
+            title_txt = f"{info['name']} — 1H Chart | Key Support & Resistance"
+
+        ax.set_title(title_txt, color="#ffffff", fontsize=12, fontweight="bold", pad=10)
+        ax.tick_params(colors="#b2b5be", labelsize=9)
+        ax.grid(True, color="#2a2e39", linestyle="-", linewidth=0.5, alpha=0.7)
+        for spine in ax.spines.values():
+            spine.set_color("#2a2e39")
+
+        leg = ax.legend(loc="upper left", frameon=True, facecolor="#1e222d", edgecolor="#2a2e39", fontsize=8.5)
+        for txt in leg.get_texts():
+            txt.set_color("#e0e3eb")
+
+        out_path = f"chart_{pair_key}.png"
+        plt.tight_layout()
+        plt.savefig(out_path, facecolor=fig.get_facecolor())
+        plt.close(fig)
+        return out_path
+    except Exception as e:
+        print("Chart gen warning:", e)
+        return None
+
+
+def evaluate_open_trades(history, market_map, now_ts, today_pkt):
     still_open = []
     updates = []
     for tr in history.get("open_trades", []):
@@ -327,13 +430,17 @@ def evaluate_open_trades(history, market_map, now_ts):
         action = tr["action"].upper()
         rr = float(tr.get("rr") or 2.0)
         d = ASSETS[pair]["digits"]
+        risk_dist = abs(entry - sl)
 
         outcome = None
+        best_fav_r = 0.0
         for ts, _, h, l, _ in mdata["c15_ts"]:
             if ts <= tr.get("ts", 0):
                 continue
             hi, lo = h + offset, l + offset
             if action == "BUY":
+                if risk_dist > 1e-9:
+                    best_fav_r = max(best_fav_r, (hi - entry) / risk_dist)
                 if lo <= sl:
                     outcome = "LOSS"
                     break
@@ -341,6 +448,8 @@ def evaluate_open_trades(history, market_map, now_ts):
                     outcome = "WIN"
                     break
             elif action == "SELL":
+                if risk_dist > 1e-9:
+                    best_fav_r = max(best_fav_r, (entry - lo) / risk_dist)
                 if hi >= sl:
                     outcome = "LOSS"
                     break
@@ -352,31 +461,84 @@ def evaluate_open_trades(history, market_map, now_ts):
             history["stats"]["wins"] += 1
             history["stats"]["net_r"] = round(history["stats"]["net_r"] + rr, 2)
             tr["result"] = f"WIN (+{rr:.1f}R)"
+            tr["r_result"] = round(rr, 2)
+            tr["closed_ts"] = now_ts
+            tr["closed_date_pkt"] = today_pkt
             history["closed_trades"].append(tr)
             updates.append(f"✅ **TP HIT (WIN +{rr:.1f}R):** {pair} {action} @ `{entry:.{d}f}` → TP `{tp:.{d}f}`")
         elif outcome == "LOSS":
             history["stats"]["losses"] += 1
             history["stats"]["net_r"] = round(history["stats"]["net_r"] - 1.0, 2)
             tr["result"] = "LOSS (-1.0R)"
+            tr["r_result"] = -1.0
+            tr["closed_ts"] = now_ts
+            tr["closed_date_pkt"] = today_pkt
             history["closed_trades"].append(tr)
             updates.append(f"❌ **SL HIT (LOSS -1.0R):** {pair} {action} @ `{entry:.{d}f}` → SL `{sl:.{d}f}`")
         elif now_ts - tr.get("ts", now_ts) > 48 * 3600:
             history["stats"]["expired"] += 1
             tr["result"] = "EXPIRED (48h)"
+            tr["r_result"] = 0.0
+            tr["closed_ts"] = now_ts
+            tr["closed_date_pkt"] = today_pkt
             history["closed_trades"].append(tr)
             updates.append(f"⏱️ **EXPIRED (48h):** {pair} {action} @ `{entry:.{d}f}` (neither SL nor TP hit)")
         else:
             live_p = mdata["price"]
-            risk_dist = abs(entry - sl)
             fl_r = ((live_p - entry) if action == "BUY" else (entry - live_p)) / risk_dist if risk_dist > 1e-9 else 0.0
-            updates.append(
-                f"🟡 **ACTIVE:** {pair} {action} @ `{entry:.{d}f}` | Live: `{live_p:.{d}f}` ({fl_r:+.2f}R) | SL `{sl:.{d}f}` | TP `{tp:.{d}f}`"
-            )
+            best_fav_r = max(best_fav_r, fl_r)
+
+            if best_fav_r >= 1.0 and not tr.get("be_alerted"):
+                tr["be_alerted"] = True
+                updates.append(
+                    f"🛡️ **BREAK-EVEN ALERT (+1.0R Reached!):** {pair} {action} @ `{entry:.{d}f}` ne +1R touch kar liya hai — "
+                    f"**MT5 par SL ko Entry (`{entry:.{d}f}`) par shift kar ke trade ko RISK-FREE kar dein!**"
+                )
+            else:
+                be_tag = " *(Risk-Free / BE)*" if tr.get("be_alerted") else ""
+                updates.append(
+                    f"🟡 **ACTIVE{be_tag}:** {pair} {action} @ `{entry:.{d}f}` | Live: `{live_p:.{d}f}` ({fl_r:+.2f}R) | SL `{sl:.{d}f}` | TP `{tp:.{d}f}`"
+                )
             still_open.append(tr)
 
     history["open_trades"] = still_open
-    history["closed_trades"] = history["closed_trades"][-50:]
+    history["closed_trades"] = history["closed_trades"][-80:]
     return updates
+
+
+def check_daily_loss_lock(history, today_pkt):
+    daily_r = 0.0
+    daily_losses = 0
+    for tr in history.get("closed_trades", []):
+        if tr.get("closed_date_pkt") == today_pkt:
+            r_val = float(tr.get("r_result") or 0.0)
+            daily_r += r_val
+            if r_val < 0:
+                daily_losses += 1
+    locked = (daily_r <= -MAX_DAILY_LOSS_R) or (daily_losses >= 2)
+    return locked, round(daily_r, 2), daily_losses
+
+
+def build_weekly_report(history, now_ts):
+    cutoff = now_ts - 7 * 86400
+    w_wins, w_losses, w_r = 0, 0, 0.0
+    for tr in history.get("closed_trades", []):
+        cts = int(tr.get("closed_ts") or tr.get("ts") or 0)
+        if cts >= cutoff:
+            rv = float(tr.get("r_result") or 0.0)
+            w_r += rv
+            if rv > 0:
+                w_wins += 1
+            elif rv < 0:
+                w_losses += 1
+    tot = w_wins + w_losses
+    wr = (w_wins / tot * 100.0) if tot > 0 else 0.0
+    est_usd = w_r * RISK_USD
+    return (
+        f"📅 **FRIDAY WEEKLY PERFORMANCE REPORT (Last 7 Days)**\n"
+        f"• **Weekly Trades:** {tot} (`{w_wins}W / {w_losses}L`) | **Win Rate:** `{wr:.1f}%`\n"
+        f"• **Weekly Net Result:** `{w_r:+.1f}R` *(Est. `${est_usd:+.1f}` at `${RISK_USD:.0f}`/trade)*"
+    )
 
 
 def format_scorecard(history, updates):
@@ -403,8 +565,9 @@ def safe_float(val):
 def main():
     now = datetime.now(PKT)
     now_ts = int(time.time())
+    today_pkt = now.strftime("%Y-%m-%d")
     now_str = now.strftime("%a %d %b %Y — %I:%M %p PKT")
-    news_text, news_danger = fetch_usd_news(now)
+    news_text, news_danger, week_news_text = fetch_usd_news(now)
 
     market_map = {}
     for k in ("GOLD", "SILVER"):
@@ -416,12 +579,44 @@ def main():
         post_discord(f"⚠️ **Trading Alert ({now_str})**: Market feed temporarily unavailable.")
         return
 
-    # 1) Evaluate previous open trades first
     history = load_history()
-    trade_updates = evaluate_open_trades(history, market_map, now_ts)
+    trade_updates = evaluate_open_trades(history, market_map, now_ts, today_pkt)
     scorecard_text = format_scorecard(history, trade_updates)
+    save_history(history)
 
     market_text = "\n".join(v["text"] for v in market_map.values())
+
+    # Special Sunday Night Weekly Outlook Mode
+    if now.weekday() == 6:
+        p_sun = (
+            "You are an institutional Gold & Silver strategist preparing a Sunday Weekly Outlook for an MT5 trader.\n"
+            f"Upcoming Week High-Impact USD News (PKT):\n{week_news_text}\n\n"
+            f"MARKET SNAPSHOT:\n{market_text}\n\n"
+            "Return strict JSON with keys:\n"
+            '{"gold_bias": "Bullish/Bearish/Range + key weekly support & resistance", '
+            '"silver_bias": "Bullish/Bearish/Range + key weekly support & resistance", '
+            '"best_days": "Which days look cleanest to trade and which days to be extra careful around Red news", '
+            '"urdu_plan": "3-4 crisp lines in Roman Urdu summarizing the weekly gameplan"}'
+        )
+        sun_data = ask_groq_json(p_sun)
+        chart_path = generate_chart_png("GOLD", market_map["GOLD"]) if "GOLD" in market_map else None
+        msg = (
+            f"🗓️ **SUNDAY WEEKLY MARKET OUTLOOK — {now_str}**\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📊 **OVERALL BOT SCORECARD**\n{scorecard_text}\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📰 **Upcoming Week High-Impact USD News (PKT)**\n{week_news_text}\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"🥇 **Gold Weekly Bias:** {sun_data.get('gold_bias', '')}\n"
+            f"🥈 **Silver Weekly Bias:** {sun_data.get('silver_bias', '')}\n"
+            f"🎯 **Best Trading Days:** {sun_data.get('best_days', '')}\n"
+            f"🇵🇰 **Weekly Gameplan:** {sun_data.get('urdu_plan', '')}"
+        )
+        post_discord(msg, chart_path, "📊 **Gold (XAU/USD) — Weekly Opening 1H Levels**")
+        return
+
+    daily_locked, daily_r, daily_losses = check_daily_loss_lock(history, today_pkt)
+
     rollover_warning = (
         "NOTE: Near 3:00-4:30 AM PKT daily rollover/open window where spreads widen. "
         "Recommend LIMIT ORDER or waiting until 4:30 AM PKT."
@@ -477,6 +672,15 @@ def main():
         action = "NO TRADE"
         verdict = "REJECTED"
 
+    lock_banner = ""
+    if daily_locked:
+        action = "NO TRADE"
+        verdict = "LOCKED (DAILY LOSS LIMIT)"
+        lock_banner = (
+            f"\n🔒 **PROP-FIRM DAILY LOSS LOCK ACTIVE:** Aaj ka daily result `{daily_r:+.1f}R` ({daily_losses} SL) hai. "
+            f"Drawdown bachane ke liye aaj mazeed trades lock kar di gayi hain—kal fresh session mein naye signals milenge."
+        )
+
     entry, sl, tp = safe_float(s1.get("entry")), safe_float(s1.get("sl")), safe_float(s1.get("tp"))
     lot_str = "N/A"
     rr_val = 0.0
@@ -493,9 +697,8 @@ def main():
             actual_risk = lot_calc * sl_dist * ASSETS[pair]["contract"]
             lot_str = f"`{lot_calc:.2f}` lot *(Est. Risk: ~${actual_risk:.1f} | R:R 1:{rr_val:.1f})*"
 
-    # Record APPROVED valid signal for automatic future Win/Loss tracking
     tracked_note = ""
-    if valid_levels and "APPROVED" in verdict:
+    if valid_levels and "APPROVED" in verdict and not daily_locked:
         already = any(
             t["pair"] == pair and t["action"] == action and (now_ts - t.get("ts", 0)) < 4 * 3600
             for t in history["open_trades"]
@@ -511,10 +714,19 @@ def main():
                 "sl": sl,
                 "tp": tp,
                 "rr": rr_val,
+                "be_alerted": False,
             })
-            tracked_note = "\n📌 *Signal Auto-Tracker mein save ho gaya — agle alert mein TP/SL result khud update hoga.*"
+            tracked_note = "\n📌 *Signal Auto-Tracker mein save ho gaya — +1R par Break-Even aur TP/SL result khud update hoga.*"
 
     save_history(history)
+
+    # Generate 1H chart PNG for the selected pair (or Gold if NO TRADE)
+    chart_pair = pair if pair in market_map else ("GOLD" if "GOLD" in market_map else next(iter(market_map)))
+    chart_path = generate_chart_png(chart_pair, market_map[chart_pair], action, entry, sl, tp, valid_levels)
+
+    weekly_section = ""
+    if now.weekday() == 4 and now.hour >= 20:
+        weekly_section = f"\n━━━━━━━━━━━━━━━━━━━━━━━━\n{build_weekly_report(history, now_ts)}"
 
     d = ASSETS[pair]["digits"] if pair in ASSETS else 2
     entry_s = f"`{entry:.{d}f}`" if entry is not None and valid_levels else "N/A"
@@ -525,7 +737,7 @@ def main():
         f"🔔 **GOLD & SILVER AUTO ALERT — {now_str}**\n"
         f"💼 Account: **${ACCOUNT_BALANCE:,.0f}** | Target Risk: **${RISK_USD:,.0f}**\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📊 **AUTO WIN/LOSS SCORECARD**\n{scorecard_text}\n"
+        f"📊 **AUTO WIN/LOSS SCORECARD**\n{scorecard_text}{weekly_section}\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"📰 **Today's High-Impact USD News (Auto-Checked)**\n{news_text}\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -538,11 +750,11 @@ def main():
         f"🛡️ **Risk Check ({auditor})**\n"
         f"• **FINAL VERDICT:** `{verdict}` | **CONFIDENCE:** `{s2.get('confidence', 'N/A')}/10`\n"
         f"• **WARNING:** {s2.get('risk_warning', '')}\n"
-        f"• **URDU DECISION:** {s2.get('urdu_decision', '')}{tracked_note}\n"
+        f"• **URDU DECISION:** {s2.get('urdu_decision', '')}{lock_banner}{tracked_note}\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"⚠️ *Hamesha Stop-Loss zaroor lagayein aur trade ko 1 minute se pehle close na karein.*"
     )
-    post_discord(msg)
+    post_discord(msg, chart_path, f"📊 **{ASSETS[chart_pair]['name']} — 1H Chart (Entry / SL / TP & Key Zones)**")
 
 
 if __name__ == "__main__":
