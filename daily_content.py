@@ -3,6 +3,7 @@ import re
 import json
 import time
 import asyncio
+import zipfile
 import requests
 import edge_tts
 from datetime import datetime, timezone, timedelta
@@ -114,7 +115,12 @@ def post_attachments(file_paths, caption):
     try:
         for i, fp in enumerate(file_paths):
             if fp and os.path.exists(fp):
-                mime = "audio/mpeg" if fp.endswith(".mp3") else "text/plain"
+                if fp.endswith(".mp3"):
+                    mime = "audio/mpeg"
+                elif fp.endswith(".zip"):
+                    mime = "application/zip"
+                else:
+                    mime = "text/plain"
                 fh = open(fp, "rb")
                 handles.append(fh)
                 files[f"file{i}"] = (os.path.basename(fp), fh, mime)
@@ -127,6 +133,14 @@ def post_attachments(file_paths, caption):
     finally:
         for fh in handles:
             fh.close()
+
+
+def make_audio_zip(mp3_path, zip_path):
+    if not mp3_path or not os.path.exists(mp3_path):
+        return None
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.write(mp3_path, arcname=os.path.basename(mp3_path))
+    return zip_path if os.path.exists(zip_path) else None
 
 
 def fmt_srt_time(ticks):
@@ -290,33 +304,65 @@ def pick_fresh_topic(category, starter_list, used_list):
     return str(res.get("topic") or starter_list[0]).strip()
 
 
-def send_pack(header, data, mp3_path, srt_path, dur_sec, label):
+def compute_scene_spans(n_scenes, dur_sec, is_tech):
+    total_dur = dur_sec if dur_sec > 0 else (n_scenes * 8.0)
+    if n_scenes <= 1:
+        return [(0.0, total_dur)]
+
+    # Dynamic editing rhythm: slightly punchier opening/hook, varied mid-beats, clear payoff
+    if is_tech and n_scenes == 7:
+        weights = [0.85, 0.95, 1.05, 1.10, 1.15, 1.00, 0.90]
+    elif n_scenes == 4:
+        weights = [0.90, 1.05, 1.10, 0.95]
+    else:
+        weights = [1.0] * n_scenes
+
+    w_sum = sum(weights)
+    spans = []
+    cur = 0.0
+    for i, w in enumerate(weights):
+        nxt = total_dur if i == len(weights) - 1 else cur + (total_dur * (w / w_sum))
+        spans.append((cur, nxt))
+        cur = nxt
+    return spans
+
+
+def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tech=False):
     scenes = data.get("scenes") or []
-    n_scenes = max(1, len(scenes))
-    per_scene = (dur_sec / n_scenes) if dur_sec > 0 else 8.0
+    spans = compute_scene_spans(max(1, len(scenes)), dur_sec, is_tech)
 
     timing_lines = []
-    for i in range(n_scenes):
-        t1 = i * per_scene
-        t2 = (i + 1) * per_scene
-        timing_lines.append(f"• Scene {i + 1}: `{fmt_mmss(t1)} – {fmt_mmss(t2)}` ({per_scene:.1f}s)")
+    for i, (t1, t2) in enumerate(spans):
+        role = ""
+        if i < len(scenes) and scenes[i].get("story_beat"):
+            role = f" — *{scenes[i]['story_beat']}*"
+        timing_lines.append(f"• Scene {i + 1}: `{fmt_mmss(t1)} – {fmt_mmss(t2)}` ({max(0.5, t2 - t1):.1f}s){role}")
+
+    retention_block = ""
+    if data.get("open_loop") or data.get("mid_hook"):
+        retention_block = (
+            f"🪝 **3s Hook & Open Loop:** {data.get('open_loop', '')}\n"
+            f"⚡ **Mid-Video Retention Hook:** {data.get('mid_hook', '')}\n"
+        )
 
     post_discord(
         f"{header}\n"
         f"**Title:** {data.get('title', '')}\n"
         f"🖼️ **Viral Cover Text (Thumbnail par likhein):** `{data.get('cover_text', '')}`\n"
-        f"⏱️ **Audio Length:** `{dur_sec:.1f}s` | **CapCut Scene Timings:**\n" + "\n".join(timing_lines) + "\n\n"
+        f"{retention_block}"
+        f"⏱️ **Audio Length:** `{dur_sec:.1f}s` | **CapCut Scene Timings (Dynamic Rhythm):**\n" + "\n".join(timing_lines) + "\n\n"
         f"**Voiceover Script (1-Tap Copy):**\n```text\n{data.get('voiceover', '')}\n```"
     )
 
     for idx, sc in enumerate(scenes, 1):
-        t1 = (idx - 1) * per_scene
-        t2 = idx * per_scene
+        t1, t2 = spans[idx - 1]
         prompt_txt = (sc.get("image_prompt") or "").strip()
         motion_prompt_txt = (sc.get("motion_prompt") or "").strip()
         motion_txt = (sc.get("capcut_note") or "").strip()
+        beat_txt = (sc.get("story_beat") or "").strip()
+        beat_tag = f" | *{beat_txt}*" if beat_txt else ""
         post_discord(
-            f"**Scene {idx} Image Prompt** *(CapCut: `{fmt_mmss(t1)}–{fmt_mmss(t2)}`)*:\n"
+            f"**Scene {idx} Image Prompt** *(CapCut: `{fmt_mmss(t1)}–{fmt_mmss(t2)}`{beat_tag})*:\n"
             f"```text\n{prompt_txt}\n```\n"
             f"**Scene {idx} Motion Prompt** *(Google Flow / Simple Motion Tool)*:\n"
             f"```text\n{motion_prompt_txt}\n```\n"
@@ -326,12 +372,13 @@ def send_pack(header, data, mp3_path, srt_path, dur_sec, label):
     caption_txt = f"{data.get('caption', '')}\n{data.get('hashtags', '')}".strip()
     post_discord(f"**TikTok Caption & Hashtags (1-Tap Copy):**\n```text\n{caption_txt}\n```")
 
-    files = [p for p in (mp3_path, srt_path) if p and os.path.exists(p)]
+    files = [p for p in (zip_path, mp3_path, srt_path) if p and os.path.exists(p)]
     if files:
         post_attachments(
             files,
             f"🎙️ **{label}**\n"
-            f"• **MP3** = Ready English Voiceover\n"
+            f"• **ZIP** = Easy Mobile Save (`⬇️` button se phone storage mein save karein, phir MP3 extract karein)\n"
+            f"• **MP3** = Direct English Voiceover\n"
             f"• **SRT** = Ready Synced Subtitles *(CapCut → Text → Import Captions mein dalein)*",
         )
 
@@ -345,61 +392,79 @@ def main():
     islamic_topic = pick_fresh_topic("islamic", STARTER_ISLAMIC, used["islamic"])
     tech_topic = pick_fresh_topic("tech", STARTER_TECH, used["tech"])
 
-    # 1) Islamic 4-Clip Pack
+    # 1) Islamic 4-Clip Pack (Emotional warmth + Open Loop + Payoff)
     p_islamic = (
         f"Create a heartwarming 100% ENGLISH 3D animated TikTok pack (NOT a long story—just 4 simple visual teaching clips) "
         f"on this daily Islamic good habit: {islamic_topic}.\n"
         f"FIXED CHARACTER (MUST include exact visual description in EVERY scene image_prompt): {FIXED_CHARACTER}\n"
+        "Apply retention & storytelling structure: start with an emotional/curious 3s hook & open loop, build warmth across "
+        "4 clear beats (Setup/Hook -> Action/Habit -> Heartwarming Moment -> Payoff/Takeaway), and close the open loop at the end.\n"
         "Strict Rules: No depiction of Prophets/Sahaba/Angels. No music—only natural ambient sounds. Do not invent fake Hadith.\n"
-        "For motion_prompt: write a concise 1-2 sentence prompt for Google Flow / simple image-to-video motion tools "
-        "(gentle slow camera push-in or pan, natural character breathing/blink/hand movement, smooth stable motion, no text).\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
-        '"voiceover": "45-55 words warm simple English narration, 4 clear sentences matching 4 clips, pure spoken words only", '
-        '"scenes": [{"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", '
+        '"open_loop": "1 crisp line opening curiosity/emotion in first 3s", '
+        '"mid_hook": "1 crisp mid-video line to keep viewers watching", '
+        '"voiceover": "50-60 words warm simple English narration, 4 clear sentences matching 4 clips, opening with hook and ending with payoff; pure spoken words only", '
+        '"scenes": [{"story_beat": "Hook/Setup or Habit or Moment or Payoff", '
+        '"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", '
         '"motion_prompt": "simple smooth camera and gentle character motion prompt for Google Flow, no text", '
         '"capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
-        '"caption": "short engaging English caption", "hashtags": "6 relevant hashtags"}'
+        '"caption": "1 engaging curiosity line + 1 save/comment CTA (e.g. Save this or comment below)", '
+        '"hashtags": "6 relevant hashtags"}'
     )
     islamic_data = ask_groq_json(p_islamic)
-    i_mp3, i_srt = f"Islamic_Rayyan_{tag}.mp3", f"Islamic_Rayyan_{tag}.srt"
+    i_mp3, i_srt, i_zip = f"Islamic_Rayyan_{tag}.mp3", f"Islamic_Rayyan_{tag}.srt", f"Islamic_Rayyan_{tag}_Audio.zip"
     ok1, dur1 = generate_audio_and_srt(islamic_data.get("voiceover", ""), "en-US-AriaNeural", "-5%", i_mp3, i_srt)
+    i_zip_ready = make_audio_zip(i_mp3, i_zip) if ok1 else None
 
     send_pack(
         f"🕌 **DAILY PACK 1 — ISLAMIC 3D CARTOON ({date_str})**\nTopic: **{islamic_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
         islamic_data,
         i_mp3 if ok1 else None,
         i_srt if ok1 else None,
+        i_zip_ready,
         dur1,
-        "Islamic 3D — Audio (MP3) + Subtitles (SRT)",
+        "Islamic 3D — ZIP + MP3 + Subtitles (SRT)",
+        is_tech=False,
     )
 
-    # 2) High-RPM "How It Works 3D" Pack
+    # 2) High-RPM "How It Works 3D" Pack (Storytelling Arc + Open Loop + Mid-Hook + Converting CTA)
     p_tech = (
         f"Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) on: {tech_topic}.\n"
         "Workflow Rule: Creator generates 7 ultra-clean 3D cutaway / X-ray STILL IMAGES first, then animates them with simple "
         "motion prompts in Google Flow / low-cost motion tools or CapCut zoom/pan.\n"
-        "For motion_prompt: write a concise 1-2 sentence motion prompt for Google Flow / simple image-to-video tools "
-        "(slow steady camera orbit/push-in, realistic internal mechanical/fluid/energy flow motion, clean stable framing, no text).\n"
+        "Apply full retention & storytelling craft:\n"
+        "- Open Loop & 3s Hook: Hook viewer in first 3 seconds with a curiosity gap / hidden truth they cannot scroll past.\n"
+        "- Storytelling Arc across 7 beats: (1) Hook & Setup, (2) Everyday Problem/Curiosity, (3) Core Mechanism Part 1, "
+        "(4) Core Mechanism Part 2, (5) Pattern-Interrupt Detail, (6) Crucial Twist/Hidden Factor, (7) Payoff & Closing the Open Loop.\n"
+        "- Mid-Video Retention Hook: Include a sharp re-hook around halfway through so retention stays high.\n"
+        "- Converting Caption: Include a curiosity line + clear save/comment CTA.\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
-        '"voiceover": "160-180 words crisp punchy English narration starting with a strong 3-second hook so audio exceeds 60 seconds for High RPM; pure spoken words only", '
-        '"scenes": [{"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", '
+        '"open_loop": "1 crisp hook + open loop statement for first 3 seconds", '
+        '"mid_hook": "1 punchy mid-video retention line around 25-32s", '
+        '"voiceover": "165-185 words crisp punchy English narration starting with strong 3-second hook, including mid-video re-hook, and closing the open loop at the end so audio exceeds 60s; pure spoken words only", '
+        '"scenes": [{"story_beat": "short beat label", '
+        '"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", '
         '"motion_prompt": "simple smooth camera and mechanical/energy motion prompt for Google Flow, clean stable 3D cutaway, no text", '
         '"capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
-        '"caption": "punchy English caption", "hashtags": "6 high-RPM hashtags"}'
+        '"caption": "1 punchy curiosity hook + 1 conversion CTA (Save for later / Comment what to explain next)", '
+        '"hashtags": "6 high-RPM hashtags"}'
     )
     tech_data = ask_groq_json(p_tech)
-    t_mp3, t_srt = f"HowItWorks_3D_{tag}.mp3", f"HowItWorks_3D_{tag}.srt"
+    t_mp3, t_srt, t_zip = f"HowItWorks_3D_{tag}.mp3", f"HowItWorks_3D_{tag}.srt", f"HowItWorks_3D_{tag}_Audio.zip"
     ok2, dur2 = generate_audio_and_srt(tech_data.get("voiceover", ""), "en-US-AndrewNeural", "+0%", t_mp3, t_srt)
+    t_zip_ready = make_audio_zip(t_mp3, t_zip) if ok2 else None
 
     send_pack(
         f"⚙️ **DAILY PACK 2 — HOW IT WORKS 3D / HIGH-RPM ({date_str})**\nTopic: **{tech_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
         tech_data,
         t_mp3 if ok2 else None,
         t_srt if ok2 else None,
+        t_zip_ready,
         dur2,
-        "How It Works 3D — Audio (MP3) + Subtitles (SRT)",
+        "How It Works 3D — ZIP + MP3 + Subtitles (SRT)",
+        is_tech=True,
     )
 
     if islamic_topic not in used["islamic"]:
