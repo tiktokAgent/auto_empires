@@ -309,7 +309,6 @@ def compute_scene_spans(n_scenes, dur_sec, is_tech):
     if n_scenes <= 1:
         return [(0.0, total_dur)]
 
-    # Dynamic editing rhythm: slightly punchier opening/hook, varied mid-beats, clear payoff
     if is_tech and n_scenes == 7:
         weights = [0.85, 0.95, 1.05, 1.10, 1.15, 1.00, 0.90]
     elif n_scenes == 4:
@@ -345,10 +344,17 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
             f"⚡ **Mid-Video Retention Hook:** {data.get('mid_hook', '')}\n"
         )
 
+    thumb_prompt = (data.get("thumbnail_prompt") or "").strip()
+    thumb_block = (
+        f"🎨 **Thumbnail / Cover Image Prompt (1-Tap Copy):**\n```text\n{thumb_prompt}\n```\n"
+        if thumb_prompt else ""
+    )
+
     post_discord(
         f"{header}\n"
         f"**Title:** {data.get('title', '')}\n"
         f"🖼️ **Viral Cover Text (Thumbnail par likhein):** `{data.get('cover_text', '')}`\n"
+        f"{thumb_block}"
         f"{retention_block}"
         f"⏱️ **Audio Length:** `{dur_sec:.1f}s` | **CapCut Scene Timings (Dynamic Rhythm):**\n" + "\n".join(timing_lines) + "\n\n"
         f"**Voiceover Script (1-Tap Copy):**\n```text\n{data.get('voiceover', '')}\n```"
@@ -369,8 +375,22 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
             f"🎬 *CapCut Effect:* {motion_txt}"
         )
 
-    caption_txt = f"{data.get('caption', '')}\n{data.get('hashtags', '')}".strip()
-    post_discord(f"**TikTok Caption & Hashtags (1-Tap Copy):**\n```text\n{caption_txt}\n```")
+    seo_raw = data.get("seo_keywords") or ""
+    if isinstance(seo_raw, list):
+        seo_txt = " | ".join(str(x).strip() for x in seo_raw if str(x).strip())
+    else:
+        seo_txt = str(seo_raw).strip()
+
+    caption_txt = f"{data.get('caption', '')}\n\nSearch Topics: {seo_txt}\n{data.get('hashtags', '')}".strip()
+    pinned_txt = (data.get("pinned_comment") or "").strip()
+    sfx_raw = data.get("sfx_checklist") or ""
+    sfx_txt = ", ".join(sfx_raw) if isinstance(sfx_raw, list) else str(sfx_raw).strip()
+
+    post_discord(
+        f"**TikTok Caption, SEO & Hashtags (1-Tap Copy):**\n```text\n{caption_txt}\n```\n"
+        f"💬 **Pinned Comment Bait (Post ke foran baad pin karein — 1-Tap Copy):**\n```text\n{pinned_txt}\n```\n"
+        f"🔊 **CapCut SFX Checklist:** `{sfx_txt}`"
+    )
 
     files = [p for p in (zip_path, mp3_path, srt_path) if p and os.path.exists(p)]
     if files:
@@ -392,16 +412,17 @@ def main():
     islamic_topic = pick_fresh_topic("islamic", STARTER_ISLAMIC, used["islamic"])
     tech_topic = pick_fresh_topic("tech", STARTER_TECH, used["tech"])
 
-    # 1) Islamic 4-Clip Pack (Emotional warmth + Open Loop + Payoff)
+    # 1) Islamic 4-Clip Pack
     p_islamic = (
         f"Create a heartwarming 100% ENGLISH 3D animated TikTok pack (NOT a long story—just 4 simple visual teaching clips) "
         f"on this daily Islamic good habit: {islamic_topic}.\n"
-        f"FIXED CHARACTER (MUST include exact visual description in EVERY scene image_prompt): {FIXED_CHARACTER}\n"
+        f"FIXED CHARACTER (MUST include exact visual description in EVERY scene image_prompt and thumbnail_prompt): {FIXED_CHARACTER}\n"
         "Apply retention & storytelling structure: start with an emotional/curious 3s hook & open loop, build warmth across "
         "4 clear beats (Setup/Hook -> Action/Habit -> Heartwarming Moment -> Payoff/Takeaway), and close the open loop at the end.\n"
         "Strict Rules: No depiction of Prophets/Sahaba/Angels. No music—only natural ambient sounds. Do not invent fake Hadith.\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
+        '"thumbnail_prompt": "eye-catching vertical 9:16 3D Pixar-style cover hero shot with Little Rayyan, clean negative space at top for title overlay, warm cinematic lighting, no text", '
         '"open_loop": "1 crisp line opening curiosity/emotion in first 3s", '
         '"mid_hook": "1 crisp mid-video line to keep viewers watching", '
         '"voiceover": "50-60 words warm simple English narration, 4 clear sentences matching 4 clips, opening with hook and ending with payoff; pure spoken words only", '
@@ -409,8 +430,11 @@ def main():
         '"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", '
         '"motion_prompt": "simple smooth camera and gentle character motion prompt for Google Flow, no text", '
         '"capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
-        '"caption": "1 engaging curiosity line + 1 save/comment CTA (e.g. Save this or comment below)", '
-        '"hashtags": "6 relevant hashtags"}'
+        '"caption": "1 engaging curiosity line + 1 save/comment CTA", '
+        '"seo_keywords": ["4 high-search English TikTok phrases for kids Islamic habits"], '
+        '"hashtags": "6 relevant hashtags", '
+        '"pinned_comment": "1 warm engaging question to pin in comments for higher engagement", '
+        '"sfx_checklist": ["3-4 natural ambient SFX names to search in CapCut like birds chirping, gentle footsteps, water pouring"]}'
     )
     islamic_data = ask_groq_json(p_islamic)
     i_mp3, i_srt, i_zip = f"Islamic_Rayyan_{tag}.mp3", f"Islamic_Rayyan_{tag}.srt", f"Islamic_Rayyan_{tag}_Audio.zip"
@@ -428,7 +452,7 @@ def main():
         is_tech=False,
     )
 
-    # 2) High-RPM "How It Works 3D" Pack (Storytelling Arc + Open Loop + Mid-Hook + Converting CTA)
+    # 2) High-RPM "How It Works 3D" Pack
     p_tech = (
         f"Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) on: {tech_topic}.\n"
         "Workflow Rule: Creator generates 7 ultra-clean 3D cutaway / X-ray STILL IMAGES first, then animates them with simple "
@@ -438,9 +462,10 @@ def main():
         "- Storytelling Arc across 7 beats: (1) Hook & Setup, (2) Everyday Problem/Curiosity, (3) Core Mechanism Part 1, "
         "(4) Core Mechanism Part 2, (5) Pattern-Interrupt Detail, (6) Crucial Twist/Hidden Factor, (7) Payoff & Closing the Open Loop.\n"
         "- Mid-Video Retention Hook: Include a sharp re-hook around halfway through so retention stays high.\n"
-        "- Converting Caption: Include a curiosity line + clear save/comment CTA.\n"
+        "- Converting Caption + SEO + Pinned Comment Bait.\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
+        '"thumbnail_prompt": "dramatic vertical 9:16 3D cutaway hero shot on dark studio background with glowing core and clean dark space at top for cover title, no text, no watermark", '
         '"open_loop": "1 crisp hook + open loop statement for first 3 seconds", '
         '"mid_hook": "1 punchy mid-video retention line around 25-32s", '
         '"voiceover": "165-185 words crisp punchy English narration starting with strong 3-second hook, including mid-video re-hook, and closing the open loop at the end so audio exceeds 60s; pure spoken words only", '
@@ -448,8 +473,11 @@ def main():
         '"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", '
         '"motion_prompt": "simple smooth camera and mechanical/energy motion prompt for Google Flow, clean stable 3D cutaway, no text", '
         '"capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
-        '"caption": "1 punchy curiosity hook + 1 conversion CTA (Save for later / Comment what to explain next)", '
-        '"hashtags": "6 high-RPM hashtags"}'
+        '"caption": "1 punchy curiosity hook + 1 conversion CTA", '
+        '"seo_keywords": ["4 high-search English TikTok/YouTube search queries"], '
+        '"hashtags": "6 high-RPM hashtags", '
+        '"pinned_comment": "1 curiosity-driven comment bait question to pin immediately after posting", '
+        '"sfx_checklist": ["4 exact CapCut sound effect search terms like Whoosh, Mechanical Click, Electric Hum, Bass Hit"]}'
     )
     tech_data = ask_groq_json(p_tech)
     t_mp3, t_srt, t_zip = f"HowItWorks_3D_{tag}.mp3", f"HowItWorks_3D_{tag}.srt", f"HowItWorks_3D_{tag}_Audio.zip"
