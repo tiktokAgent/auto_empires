@@ -2,12 +2,19 @@ import os
 import re
 import json
 import time
+import base64
 import asyncio
 import zipfile
+import subprocess
+import urllib.parse
 import requests
 import edge_tts
 from datetime import datetime, timezone, timedelta
 from groq import Groq
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 PKT = timezone(timedelta(hours=5))
 TOPICS_FILE = "used_topics.json"
@@ -25,7 +32,14 @@ FIXED_CHARACTER = (
     "Little Rayyan, a cheerful 6-year-old Muslim boy with soft warm olive skin, big expressive brown eyes, "
     "gentle friendly smile, neat short dark hair under a small clean white knitted topi (prayer cap), "
     "wearing a crisp clean white knee-length thobe with subtle beige collar trim and simple brown sandals, "
-    "Pixar-style realistic 3D animation, soft warm sunlight, rich cinematic textures, vertical 9:16."
+    "Pixar-style realistic 3D animation, warm golden sunlight, consistent face and outfit across all scenes, vertical 9:16."
+)
+
+TECH_STYLE_LOCK = (
+    "Hyper-detailed realistic 3D technical cutaway cross-section illustration on a sleek dark obsidian studio background, "
+    "brushed titanium and translucent glass housing, glowing cyan and warm amber energy/mechanical highlights, "
+    "cinematic rim lighting, Octane Render 8k look, consistent camera distance and studio lighting across all scenes, "
+    "vertical 9:16, no text, no labels, no watermark."
 )
 
 STARTER_ISLAMIC = [
@@ -115,10 +129,18 @@ def post_attachments(file_paths, caption):
     try:
         for i, fp in enumerate(file_paths):
             if fp and os.path.exists(fp):
-                if fp.endswith(".mp3"):
+                # Keep individual files safely under Discord's 10MB webhook limit
+                if os.path.getsize(fp) > 9_500_000:
+                    print(f"Skipping oversized attachment (>9.5MB): {fp}")
+                    continue
+                if fp.endswith(".mp4"):
+                    mime = "video/mp4"
+                elif fp.endswith(".mp3"):
                     mime = "audio/mpeg"
                 elif fp.endswith(".zip"):
                     mime = "application/zip"
+                elif fp.endswith(".png"):
+                    mime = "image/png"
                 else:
                     mime = "text/plain"
                 fh = open(fp, "rb")
@@ -126,7 +148,7 @@ def post_attachments(file_paths, caption):
                 files[f"file{i}"] = (os.path.basename(fp), fh, mime)
         if not files:
             return
-        r = requests.post(url, data={"content": caption}, files=files, timeout=45)
+        r = requests.post(url, data={"content": caption}, files=files, timeout=90)
         if r.status_code not in (200, 204):
             print("Attachment upload warning:", r.status_code, r.text[:200])
         time.sleep(1.0)
@@ -235,6 +257,15 @@ def generate_audio_and_srt(text, voice, rate, mp3_path, srt_path):
         return False, 0.0
 
 
+def parse_json_obj(raw):
+    raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.DOTALL | re.IGNORECASE).strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+    start, end = raw.find("{"), raw.rfind("}")
+    if start != -1 and end != -1:
+        return json.loads(raw[start:end + 1])
+    raise ValueError("Valid JSON not found")
+
+
 def ask_groq_json(prompt):
     key = os.getenv("GROQ_API_KEY", "").strip()
     client = Groq(api_key=key, timeout=60.0)
@@ -251,15 +282,167 @@ def ask_groq_json(prompt):
                     {"role": "user", "content": prompt},
                 ],
             )
-            raw = r.choices[0].message.content or ""
-            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE).strip()
-            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
-            start, end = raw.find("{"), raw.rfind("}")
-            if start != -1 and end != -1:
-                return json.loads(raw[start:end + 1])
+            return parse_json_obj(r.choices[0].message.content or "")
         except Exception as e:
             last_err = e
     raise RuntimeError(f"Groq JSON fail: {last_err}")
+
+
+def quality_audit_pack(draft_data, style_lock, is_tech):
+    """Muse-AI-style Quality Auditor: checks visual lock, hook strength, and prompt purity."""
+    p_audit = (
+        "You are a Strict Viral Video & AI Prompt Quality Auditor (like an autonomous studio director).\n"
+        "Review and improve this draft video production JSON:\n"
+        f"1. Ensure EVERY scene's image_prompt strictly enforces this exact visual/character lock so face, outfit, or 3D studio style NEVER drifts: {style_lock}\n"
+        "2. Ensure EVERY scene's image_prompt explicitly ends with: 'vertical 9:16, no text, no watermark'.\n"
+        "3. Ensure the voiceover starts with an irresistible 3-second hook + open loop and closes the loop at the end.\n"
+        f"4. {'Ensure voiceover is 165-185 words so audio exceeds 60 seconds for High RPM.' if is_tech else 'Ensure voiceover is warm, clear, 50-65 words across 4 scenes.'}\n"
+        "5. Keep all original JSON keys intact and return the polished final JSON.\n\n"
+        f"DRAFT JSON:\n{json.dumps(draft_data)}"
+    )
+    try:
+        audited = ask_groq_json(p_audit)
+        if isinstance(audited, dict) and audited.get("scenes") and audited.get("voiceover"):
+            return audited
+    except Exception as e:
+        print("Audit fallback to draft:", e)
+    return draft_data
+
+
+def generate_scene_image(prompt, out_path, fallback_label="SCENE"):
+    """Generates vertical 9:16 3D image automatically (Gemini Imagen -> Pollinations Flux -> Clean Studio Card)."""
+    clean_p = re.sub(r"\s+", " ", (prompt or "")).strip()[:900]
+
+    # 1) Try Gemini Imagen 3 if GEMINI_API_KEY is configured
+    gkey = os.getenv("GEMINI_API_KEY", "").strip()
+    if gkey:
+        for im_model in ("imagen-3.0-generate-002", "imagen-3.0-fast-generate-001"):
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{im_model}:predict?key={gkey}"
+                payload = {
+                    "instances": [{"prompt": clean_p}],
+                    "parameters": {"sampleCount": 1, "aspectRatio": "9:16"},
+                }
+                r = requests.post(url, json=payload, timeout=45)
+                if r.status_code == 200:
+                    preds = r.json().get("predictions") or []
+                    b64 = preds[0].get("bytesBase64Encoded") if preds else None
+                    if b64:
+                        with open(out_path, "wb") as f:
+                            f.write(base64.b64decode(b64))
+                        if os.path.exists(out_path) and os.path.getsize(out_path) > 5000:
+                            return True
+            except Exception as e:
+                print(f"Imagen ({im_model}) skip:", str(e)[:80])
+
+    # 2) Fallback: Pollinations Flux vertical 9:16 generator
+    encoded = urllib.parse.quote(clean_p)
+    seed = abs(hash(clean_p)) % 999999
+    for model_name in ("flux", "turbo"):
+        try:
+            url = (
+                f"https://image.pollinations.ai/prompt/{encoded}"
+                f"?width=720&height=1280&nologo=true&enhance=false&model={model_name}&seed={seed}"
+            )
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=55)
+            ctype = (r.headers.get("Content-Type") or "").lower()
+            if r.status_code == 200 and "image" in ctype and len(r.content) > 8000:
+                with open(out_path, "wb") as f:
+                    f.write(r.content)
+                return True
+        except Exception as e:
+            print(f"Pollinations ({model_name}) skip:", str(e)[:80])
+        time.sleep(1.5)
+
+    # 3) Safe offline studio card fallback so video stitching never fails
+    fig, ax = plt.subplots(figsize=(5.4, 9.6), dpi=133)
+    fig.patch.set_facecolor("#0f172a")
+    ax.set_facecolor("#0f172a")
+    ax.axis("off")
+    ax.text(
+        0.5, 0.52, fallback_label.upper(),
+        color="#38bdf8", fontsize=22, fontweight="bold", ha="center", va="center", wrap=True
+    )
+    plt.tight_layout(pad=0)
+    plt.savefig(out_path, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return os.path.exists(out_path)
+
+
+def render_auto_video(image_paths, spans, mp3_path, out_mp4):
+    """Stitches scene images with smooth Ken Burns zoom/pan + voiceover into a ready-to-post 9:16 MP4."""
+    if not image_paths or not mp3_path or not os.path.exists(mp3_path):
+        return None
+    valid_pairs = [(img, sp) for img, sp in zip(image_paths, spans) if img and os.path.exists(img)]
+    if not valid_pairs:
+        return None
+
+    try:
+        cmd = ["ffmpeg", "-y"]
+        for img, _ in valid_pairs:
+            cmd.extend(["-i", img])
+        cmd.extend(["-i", mp3_path])
+
+        fps = 25
+        filters = []
+        concat_inputs = []
+        for idx, (_, (t1, t2)) in enumerate(valid_pairs):
+            dur = max(1.5, t2 - t1)
+            frames = max(38, int(round(dur * fps)))
+            if idx % 2 == 0:
+                zp = (
+                    f"zoompan=z='min(zoom+0.0007,1.14)':"
+                    f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                    f"d={frames}:s=720x1280:fps={fps}"
+                )
+            else:
+                zp = (
+                    f"zoompan=z='if(eq(on,1),1.14,max(1.0,zoom-0.0007))':"
+                    f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                    f"d={frames}:s=720x1280:fps={fps}"
+                )
+            filters.append(
+                f"[{idx}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
+                f"crop=1080:1920,{zp},setsar=1[v{idx}]"
+            )
+            concat_inputs.append(f"[v{idx}]")
+
+        n = len(valid_pairs)
+        filters.append(f"{''.join(concat_inputs)}concat=n={n}:v=1:a=0[outv]")
+        filter_complex = ";".join(filters)
+
+        cmd.extend([
+            "-filter_complex", filter_complex,
+            "-map", "[outv]",
+            "-map", f"{n}:a",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-crf", "24",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "128k",
+            "-shortest",
+            out_mp4,
+        ])
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if res.returncode != 0:
+            print("FFmpeg warning:", res.stderr[-400:])
+            return None
+
+        # Compress slightly if over 9.2MB so Discord accepts it cleanly
+        if os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 9_200_000:
+            small_mp4 = out_mp4.replace(".mp4", "_compressed.mp4")
+            c2 = subprocess.run(
+                ["ffmpeg", "-y", "-i", out_mp4, "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-c:a", "copy", small_mp4],
+                capture_output=True, text=True, timeout=120
+            )
+            if c2.returncode == 0 and os.path.exists(small_mp4):
+                os.replace(small_mp4, out_mp4)
+
+        return out_mp4 if os.path.exists(out_mp4) else None
+    except Exception as e:
+        print("Video render error:", e)
+        return None
 
 
 def load_used_topics():
@@ -326,7 +509,27 @@ def compute_scene_spans(n_scenes, dur_sec, is_tech):
     return spans
 
 
-def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tech=False):
+def build_muse_director_prompt(data, spans, style_lock):
+    """Builds a 1-tap Master Director Prompt for Muse AI / Google Flow (exact technique from video)."""
+    lines = [
+        "Create a vertical 9:16 3D video using my saved character/style reference. STRICT RULES: keep the exact same character/style, lighting, and voice across every scene; still or smooth slow camera only; NO on-screen text, NO graphics, NO watermarks.",
+        f"Visual Lock: {style_lock}",
+        "",
+        "Generate and stitch these exact scenes in order:",
+    ]
+    scenes = data.get("scenes") or []
+    for i, sc in enumerate(scenes, 1):
+        t1, t2 = spans[i - 1]
+        dur = max(1.0, t2 - t1)
+        vis = (sc.get("image_prompt") or "").strip()
+        mot = (sc.get("motion_prompt") or "").strip()
+        lines.append(f"Scene {i} ({dur:.1f}s): Visual: {vis} | Motion: {mot}")
+    lines.append("")
+    lines.append(f"Full Spoken Voiceover Script: {(data.get('voiceover') or '').strip()}")
+    return "\n".join(lines)
+
+
+def send_pack(header, data, prefix_tag, mp3_path, srt_path, zip_path, dur_sec, label, style_lock, is_tech=False):
     scenes = data.get("scenes") or []
     spans = compute_scene_spans(max(1, len(scenes)), dur_sec, is_tech)
 
@@ -360,6 +563,8 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
         f"**Voiceover Script (1-Tap Copy):**\n```text\n{data.get('voiceover', '')}\n```"
     )
 
+    # Generate scene images automatically & post scene prompts
+    generated_imgs = []
     for idx, sc in enumerate(scenes, 1):
         t1, t2 = spans[idx - 1]
         prompt_txt = (sc.get("image_prompt") or "").strip()
@@ -367,20 +572,29 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
         motion_txt = (sc.get("capcut_note") or "").strip()
         beat_txt = (sc.get("story_beat") or "").strip()
         beat_tag = f" | *{beat_txt}*" if beat_txt else ""
+
+        img_file = f"{prefix_tag}_scene_{idx}.png"
+        ok_img = generate_scene_image(prompt_txt, img_file, fallback_label=beat_txt or f"Scene {idx}")
+        if ok_img:
+            generated_imgs.append(img_file)
+
         post_discord(
             f"**Scene {idx} Image Prompt** *(CapCut: `{fmt_mmss(t1)}–{fmt_mmss(t2)}`{beat_tag})*:\n"
             f"```text\n{prompt_txt}\n```\n"
-            f"**Scene {idx} Motion Prompt** *(Google Flow / Simple Motion Tool)*:\n"
+            f"**Scene {idx} Motion Prompt** *(Google Flow / Muse AI)*:\n"
             f"```text\n{motion_prompt_txt}\n```\n"
             f"🎬 *CapCut Effect:* {motion_txt}"
         )
 
-    seo_raw = data.get("seo_keywords") or ""
-    if isinstance(seo_raw, list):
-        seo_txt = " | ".join(str(x).strip() for x in seo_raw if str(x).strip())
-    else:
-        seo_txt = str(seo_raw).strip()
+    # Post 1-Tap Muse AI / Google Flow Master Director Prompt
+    master_director = build_muse_director_prompt(data, spans, style_lock)
+    post_discord(
+        f"🤖 **Muse AI / Google Flow Master Director Prompt (1-Tap Copy — No Face/Style Drift):**\n"
+        f"```text\n{master_director}\n```"
+    )
 
+    seo_raw = data.get("seo_keywords") or ""
+    seo_txt = " | ".join(str(x).strip() for x in seo_raw if str(x).strip()) if isinstance(seo_raw, list) else str(seo_raw).strip()
     caption_txt = f"{data.get('caption', '')}\n\nSearch Topics: {seo_txt}\n{data.get('hashtags', '')}".strip()
     pinned_txt = (data.get("pinned_comment") or "").strip()
     sfx_raw = data.get("sfx_checklist") or ""
@@ -392,11 +606,22 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
         f"🔊 **CapCut SFX Checklist:** `{sfx_txt}`"
     )
 
+    # Render Ready-to-Post MP4 Video via FFmpeg
+    auto_mp4 = render_auto_video(generated_imgs, spans, mp3_path, f"{prefix_tag}_READY.mp4")
+
+    if auto_mp4 and os.path.exists(auto_mp4):
+        post_attachments(
+            [auto_mp4],
+            f"🎬 **READY-TO-POST 3D VIDEO ({label})**\n"
+            f"• Auto-generated 3D scenes + smooth zoom/pan + synced English voiceover!\n"
+            f"• Direct save karein aur TikTok par post karein (ya CapCut mein `.srt` subtitles add karein).",
+        )
+
     files = [p for p in (zip_path, mp3_path, srt_path) if p and os.path.exists(p)]
     if files:
         post_attachments(
             files,
-            f"🎙️ **{label}**\n"
+            f"🎙️ **{label} — Audio & Subtitles Pack**\n"
             f"• **ZIP** = Easy Mobile Save (`⬇️` button se phone storage mein save karein, phir MP3 extract karein)\n"
             f"• **MP3** = Direct English Voiceover\n"
             f"• **SRT** = Ready Synced Subtitles *(CapCut → Text → Import Captions mein dalein)*",
@@ -422,13 +647,13 @@ def main():
         "Strict Rules: No depiction of Prophets/Sahaba/Angels. No music—only natural ambient sounds. Do not invent fake Hadith.\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
-        '"thumbnail_prompt": "eye-catching vertical 9:16 3D Pixar-style cover hero shot with Little Rayyan, clean negative space at top for title overlay, warm cinematic lighting, no text", '
+        '"thumbnail_prompt": "eye-catching vertical 9:16 3D Pixar-style cover hero shot with Little Rayyan, clean negative space at top for title overlay, warm cinematic lighting, no text, no watermark", '
         '"open_loop": "1 crisp line opening curiosity/emotion in first 3s", '
         '"mid_hook": "1 crisp mid-video line to keep viewers watching", '
-        '"voiceover": "50-60 words warm simple English narration, 4 clear sentences matching 4 clips, opening with hook and ending with payoff; pure spoken words only", '
+        '"voiceover": "50-65 words warm simple English narration, 4 clear sentences matching 4 clips, opening with hook and ending with payoff; pure spoken words only", '
         '"scenes": [{"story_beat": "Hook/Setup or Habit or Moment or Payoff", '
-        '"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text", '
-        '"motion_prompt": "simple smooth camera and gentle character motion prompt for Google Flow, no text", '
+        '"image_prompt": "full vertical 9:16 3D Pixar-style prompt with Little Rayyan, no text, no watermark", '
+        '"motion_prompt": "simple smooth camera and gentle character motion prompt for Google Flow / Muse AI, still framing, no text", '
         '"capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
         '"caption": "1 engaging curiosity line + 1 save/comment CTA", '
         '"seo_keywords": ["4 high-search English TikTok phrases for kids Islamic habits"], '
@@ -436,33 +661,35 @@ def main():
         '"pinned_comment": "1 warm engaging question to pin in comments for higher engagement", '
         '"sfx_checklist": ["3-4 natural ambient SFX names to search in CapCut like birds chirping, gentle footsteps, water pouring"]}'
     )
-    islamic_data = ask_groq_json(p_islamic)
+    islamic_draft = ask_groq_json(p_islamic)
+    islamic_data = quality_audit_pack(islamic_draft, FIXED_CHARACTER, is_tech=False)
+
     i_mp3, i_srt, i_zip = f"Islamic_Rayyan_{tag}.mp3", f"Islamic_Rayyan_{tag}.srt", f"Islamic_Rayyan_{tag}_Audio.zip"
     ok1, dur1 = generate_audio_and_srt(islamic_data.get("voiceover", ""), "en-US-AriaNeural", "-5%", i_mp3, i_srt)
     i_zip_ready = make_audio_zip(i_mp3, i_zip) if ok1 else None
 
     send_pack(
-        f"🕌 **DAILY PACK 1 — ISLAMIC 3D CARTOON ({date_str})**\nTopic: **{islamic_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
+        f"🕌 **DAILY PACK 1 — ISLAMIC 3D STUDIO ({date_str})**\nTopic: **{islamic_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
         islamic_data,
+        f"Islamic_{tag}",
         i_mp3 if ok1 else None,
         i_srt if ok1 else None,
         i_zip_ready,
         dur1,
-        "Islamic 3D — ZIP + MP3 + Subtitles (SRT)",
+        "Islamic 3D",
+        FIXED_CHARACTER,
         is_tech=False,
     )
 
     # 2) High-RPM "How It Works 3D" Pack
     p_tech = (
         f"Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) on: {tech_topic}.\n"
-        "Workflow Rule: Creator generates 7 ultra-clean 3D cutaway / X-ray STILL IMAGES first, then animates them with simple "
-        "motion prompts in Google Flow / low-cost motion tools or CapCut zoom/pan.\n"
+        f"STRICT VISUAL STYLE LOCK (MUST include in EVERY scene image_prompt so all 7 scenes look like the same 3D studio): {TECH_STYLE_LOCK}\n"
         "Apply full retention & storytelling craft:\n"
         "- Open Loop & 3s Hook: Hook viewer in first 3 seconds with a curiosity gap / hidden truth they cannot scroll past.\n"
         "- Storytelling Arc across 7 beats: (1) Hook & Setup, (2) Everyday Problem/Curiosity, (3) Core Mechanism Part 1, "
         "(4) Core Mechanism Part 2, (5) Pattern-Interrupt Detail, (6) Crucial Twist/Hidden Factor, (7) Payoff & Closing the Open Loop.\n"
         "- Mid-Video Retention Hook: Include a sharp re-hook around halfway through so retention stays high.\n"
-        "- Converting Caption + SEO + Pinned Comment Bait.\n"
         "Return strict JSON with keys:\n"
         '{"title": "...", "cover_text": "3-4 BOLD UPPERCASE WORDS FOR TIKTOK COVER", '
         '"thumbnail_prompt": "dramatic vertical 9:16 3D cutaway hero shot on dark studio background with glowing core and clean dark space at top for cover title, no text, no watermark", '
@@ -471,7 +698,7 @@ def main():
         '"voiceover": "165-185 words crisp punchy English narration starting with strong 3-second hook, including mid-video re-hook, and closing the open loop at the end so audio exceeds 60s; pure spoken words only", '
         '"scenes": [{"story_beat": "short beat label", '
         '"image_prompt": "ultra-detailed realistic 3D technical cutaway cross-section on dark studio background, glowing active part, vertical 9:16, no text, no watermark", '
-        '"motion_prompt": "simple smooth camera and mechanical/energy motion prompt for Google Flow, clean stable 3D cutaway, no text", '
+        '"motion_prompt": "simple smooth camera and mechanical/energy motion prompt for Google Flow / Muse AI, clean stable 3D cutaway, no text", '
         '"capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
         '"caption": "1 punchy curiosity hook + 1 conversion CTA", '
         '"seo_keywords": ["4 high-search English TikTok/YouTube search queries"], '
@@ -479,19 +706,23 @@ def main():
         '"pinned_comment": "1 curiosity-driven comment bait question to pin immediately after posting", '
         '"sfx_checklist": ["4 exact CapCut sound effect search terms like Whoosh, Mechanical Click, Electric Hum, Bass Hit"]}'
     )
-    tech_data = ask_groq_json(p_tech)
+    tech_draft = ask_groq_json(p_tech)
+    tech_data = quality_audit_pack(tech_draft, TECH_STYLE_LOCK, is_tech=True)
+
     t_mp3, t_srt, t_zip = f"HowItWorks_3D_{tag}.mp3", f"HowItWorks_3D_{tag}.srt", f"HowItWorks_3D_{tag}_Audio.zip"
     ok2, dur2 = generate_audio_and_srt(tech_data.get("voiceover", ""), "en-US-AndrewNeural", "+0%", t_mp3, t_srt)
     t_zip_ready = make_audio_zip(t_mp3, t_zip) if ok2 else None
 
     send_pack(
-        f"⚙️ **DAILY PACK 2 — HOW IT WORKS 3D / HIGH-RPM ({date_str})**\nTopic: **{tech_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
+        f"⚙️ **DAILY PACK 2 — HOW IT WORKS 3D STUDIO / HIGH-RPM ({date_str})**\nTopic: **{tech_topic}**\n━━━━━━━━━━━━━━━━━━━━━━━━",
         tech_data,
+        f"Tech_{tag}",
         t_mp3 if ok2 else None,
         t_srt if ok2 else None,
         t_zip_ready,
         dur2,
-        "How It Works 3D — ZIP + MP3 + Subtitles (SRT)",
+        "How It Works 3D",
+        TECH_STYLE_LOCK,
         is_tech=True,
     )
 
