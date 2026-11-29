@@ -122,6 +122,27 @@ def post_discord(text):
         time.sleep(0.8)
 
 
+def post_code_block(header, code_body):
+    body = (code_body or "").strip()
+    if not body:
+        return
+    full = f"{header}\n```text\n{body}\n```"
+    if len(full) <= 1900:
+        post_discord(full)
+        return
+    post_discord(header)
+    cur = ""
+    for line in body.split("\n"):
+        if len(cur) + len(line) + 1 > 1750:
+            if cur.strip():
+                post_discord(f"```text\n{cur.strip()}\n```")
+            cur = line[:1750] + "\n"
+        else:
+            cur += line + "\n"
+    if cur.strip():
+        post_discord(f"```text\n{cur.strip()}\n```")
+
+
 def post_attachments(file_paths, caption):
     url = get_webhook()
     handles = []
@@ -129,7 +150,6 @@ def post_attachments(file_paths, caption):
     try:
         for i, fp in enumerate(file_paths):
             if fp and os.path.exists(fp):
-                # Keep individual files safely under Discord's 10MB webhook limit
                 if os.path.getsize(fp) > 9_500_000:
                     print(f"Skipping oversized attachment (>9.5MB): {fp}")
                     continue
@@ -289,7 +309,6 @@ def ask_groq_json(prompt):
 
 
 def quality_audit_pack(draft_data, style_lock, is_tech):
-    """Muse-AI-style Quality Auditor: checks visual lock, hook strength, and prompt purity."""
     p_audit = (
         "You are a Strict Viral Video & AI Prompt Quality Auditor (like an autonomous studio director).\n"
         "Review and improve this draft video production JSON:\n"
@@ -297,7 +316,8 @@ def quality_audit_pack(draft_data, style_lock, is_tech):
         "2. Ensure EVERY scene's image_prompt explicitly ends with: 'vertical 9:16, no text, no watermark'.\n"
         "3. Ensure the voiceover starts with an irresistible 3-second hook + open loop and closes the loop at the end.\n"
         f"4. {'Ensure voiceover is 165-185 words so audio exceeds 60 seconds for High RPM.' if is_tech else 'Ensure voiceover is warm, clear, 50-65 words across 4 scenes.'}\n"
-        "5. Keep all original JSON keys intact and return the polished final JSON.\n\n"
+        "5. Keep hashtags as a single space-separated string, NOT a list.\n"
+        "6. Keep all original JSON keys intact and return the polished final JSON.\n\n"
         f"DRAFT JSON:\n{json.dumps(draft_data)}"
     )
     try:
@@ -310,30 +330,32 @@ def quality_audit_pack(draft_data, style_lock, is_tech):
 
 
 def generate_scene_image(prompt, out_path, fallback_label="SCENE"):
-    """Generates vertical 9:16 3D image automatically (Gemini Imagen -> Pollinations Flux -> Clean Studio Card)."""
+    """Generates vertical 9:16 3D image via Gemini Native Image Gen -> Pollinations -> Clean Studio Card."""
     clean_p = re.sub(r"\s+", " ", (prompt or "")).strip()[:900]
 
-    # 1) Try Gemini Imagen 3 if GEMINI_API_KEY is configured
+    # 1) Gemini Native Image Generation (works on standard GEMINI_API_KEY)
     gkey = os.getenv("GEMINI_API_KEY", "").strip()
     if gkey:
-        for im_model in ("imagen-3.0-generate-002", "imagen-3.0-fast-generate-001"):
+        for g_model in ("gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation", "gemini-2.0-flash"):
             try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{im_model}:predict?key={gkey}"
+                url = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){g_model}:generateContent?key={gkey}"
                 payload = {
-                    "instances": [{"prompt": clean_p}],
-                    "parameters": {"sampleCount": 1, "aspectRatio": "9:16"},
+                    "contents": [{"parts": [{"text": f"Generate a vertical 9:16 high-detail 3D image with no text: {clean_p}"}]}],
+                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
                 }
-                r = requests.post(url, json=payload, timeout=45)
+                r = requests.post(url, json=payload, timeout=50)
                 if r.status_code == 200:
-                    preds = r.json().get("predictions") or []
-                    b64 = preds[0].get("bytesBase64Encoded") if preds else None
-                    if b64:
-                        with open(out_path, "wb") as f:
-                            f.write(base64.b64decode(b64))
-                        if os.path.exists(out_path) and os.path.getsize(out_path) > 5000:
-                            return True
+                    for cand in r.json().get("candidates", []):
+                        for part in cand.get("content", {}).get("parts", []):
+                            inline = part.get("inlineData") or part.get("inline_data")
+                            if inline and inline.get("data"):
+                                with open(out_path, "wb") as f:
+                                    f.write(base64.b64decode(inline["data"]))
+                                if os.path.exists(out_path) and os.path.getsize(out_path) > 5000:
+                                    print(f"Image generated via {g_model}")
+                                    return True, True
             except Exception as e:
-                print(f"Imagen ({im_model}) skip:", str(e)[:80])
+                print(f"Gemini image ({g_model}) skip:", str(e)[:80])
 
     # 2) Fallback: Pollinations Flux vertical 9:16 generator
     encoded = urllib.parse.quote(clean_p)
@@ -341,23 +363,24 @@ def generate_scene_image(prompt, out_path, fallback_label="SCENE"):
     for model_name in ("flux", "turbo"):
         try:
             url = (
-                f"https://image.pollinations.ai/prompt/{encoded}"
+                f"[https://image.pollinations.ai/prompt/](https://image.pollinations.ai/prompt/){encoded}"
                 f"?width=720&height=1280&nologo=true&enhance=false&model={model_name}&seed={seed}"
             )
-            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=55)
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=50)
             ctype = (r.headers.get("Content-Type") or "").lower()
             if r.status_code == 200 and "image" in ctype and len(r.content) > 8000:
                 with open(out_path, "wb") as f:
                     f.write(r.content)
-                return True
+                print(f"Image generated via Pollinations ({model_name})")
+                return True, True
         except Exception as e:
             print(f"Pollinations ({model_name}) skip:", str(e)[:80])
-        time.sleep(1.5)
+        time.sleep(1.0)
 
-    # 3) Safe offline studio card fallback so video stitching never fails
+    # 3) Styled title card fallback so video stitching always succeeds
     fig, ax = plt.subplots(figsize=(5.4, 9.6), dpi=133)
-    fig.patch.set_facecolor("#0f172a")
-    ax.set_facecolor("#0f172a")
+    fig.patch.set_facecolor("#0b1120")
+    ax.set_facecolor("#0b1120")
     ax.axis("off")
     ax.text(
         0.5, 0.52, fallback_label.upper(),
@@ -366,11 +389,11 @@ def generate_scene_image(prompt, out_path, fallback_label="SCENE"):
     plt.tight_layout(pad=0)
     plt.savefig(out_path, facecolor=fig.get_facecolor())
     plt.close(fig)
-    return os.path.exists(out_path)
+    return os.path.exists(out_path), False
 
 
 def render_auto_video(image_paths, spans, mp3_path, out_mp4):
-    """Stitches scene images with smooth Ken Burns zoom/pan + voiceover into a ready-to-post 9:16 MP4."""
+    """Fast FFmpeg renderer (<15s on GitHub Actions) for 720x1280 9:16 MP4."""
     if not image_paths or not mp3_path or not os.path.exists(mp3_path):
         return None
     valid_pairs = [(img, sp) for img, sp in zip(image_paths, spans) if img and os.path.exists(img)]
@@ -378,32 +401,32 @@ def render_auto_video(image_paths, spans, mp3_path, out_mp4):
         return None
 
     try:
-        cmd = ["ffmpeg", "-y"]
+        cmd = ["ffmpeg", "-y", "-threads", "2"]
         for img, _ in valid_pairs:
             cmd.extend(["-i", img])
         cmd.extend(["-i", mp3_path])
 
-        fps = 25
+        fps = 24
         filters = []
         concat_inputs = []
         for idx, (_, (t1, t2)) in enumerate(valid_pairs):
             dur = max(1.5, t2 - t1)
-            frames = max(38, int(round(dur * fps)))
+            frames = max(36, int(round(dur * fps)))
             if idx % 2 == 0:
                 zp = (
-                    f"zoompan=z='min(zoom+0.0007,1.14)':"
+                    f"zoompan=z='min(zoom+0.0005,1.10)':"
                     f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                     f"d={frames}:s=720x1280:fps={fps}"
                 )
             else:
                 zp = (
-                    f"zoompan=z='if(eq(on,1),1.14,max(1.0,zoom-0.0007))':"
+                    f"zoompan=z='if(eq(on,1),1.10,max(1.0,zoom-0.0005))':"
                     f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                     f"d={frames}:s=720x1280:fps={fps}"
                 )
             filters.append(
-                f"[{idx}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
-                f"crop=1080:1920,{zp},setsar=1[v{idx}]"
+                f"[{idx}:v]scale=720:1280:force_original_aspect_ratio=increase,"
+                f"crop=720:1280,setsar=1,{zp}[v{idx}]"
             )
             concat_inputs.append(f"[v{idx}]")
 
@@ -416,7 +439,7 @@ def render_auto_video(image_paths, spans, mp3_path, out_mp4):
             "-map", "[outv]",
             "-map", f"{n}:a",
             "-c:v", "libx264",
-            "-preset", "veryfast",
+            "-preset", "ultrafast",
             "-crf", "24",
             "-pix_fmt", "yuv420p",
             "-c:a", "aac",
@@ -424,16 +447,15 @@ def render_auto_video(image_paths, spans, mp3_path, out_mp4):
             "-shortest",
             out_mp4,
         ])
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
         if res.returncode != 0:
-            print("FFmpeg warning:", res.stderr[-400:])
+            print("FFmpeg error:", res.stderr[-500:])
             return None
 
-        # Compress slightly if over 9.2MB so Discord accepts it cleanly
         if os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 9_200_000:
             small_mp4 = out_mp4.replace(".mp4", "_compressed.mp4")
             c2 = subprocess.run(
-                ["ffmpeg", "-y", "-i", out_mp4, "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-c:a", "copy", small_mp4],
+                ["ffmpeg", "-y", "-i", out_mp4, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "copy", small_mp4],
                 capture_output=True, text=True, timeout=120
             )
             if c2.returncode == 0 and os.path.exists(small_mp4):
@@ -510,7 +532,6 @@ def compute_scene_spans(n_scenes, dur_sec, is_tech):
 
 
 def build_muse_director_prompt(data, spans, style_lock):
-    """Builds a 1-tap Master Director Prompt for Muse AI / Google Flow (exact technique from video)."""
     lines = [
         "Create a vertical 9:16 3D video using my saved character/style reference. STRICT RULES: keep the exact same character/style, lighting, and voice across every scene; still or smooth slow camera only; NO on-screen text, NO graphics, NO watermarks.",
         f"Visual Lock: {style_lock}",
@@ -547,24 +568,22 @@ def send_pack(header, data, prefix_tag, mp3_path, srt_path, zip_path, dur_sec, l
             f"⚡ **Mid-Video Retention Hook:** {data.get('mid_hook', '')}\n"
         )
 
-    thumb_prompt = (data.get("thumbnail_prompt") or "").strip()
-    thumb_block = (
-        f"🎨 **Thumbnail / Cover Image Prompt (1-Tap Copy):**\n```text\n{thumb_prompt}\n```\n"
-        if thumb_prompt else ""
-    )
-
     post_discord(
         f"{header}\n"
         f"**Title:** {data.get('title', '')}\n"
         f"🖼️ **Viral Cover Text (Thumbnail par likhein):** `{data.get('cover_text', '')}`\n"
-        f"{thumb_block}"
         f"{retention_block}"
-        f"⏱️ **Audio Length:** `{dur_sec:.1f}s` | **CapCut Scene Timings (Dynamic Rhythm):**\n" + "\n".join(timing_lines) + "\n\n"
-        f"**Voiceover Script (1-Tap Copy):**\n```text\n{data.get('voiceover', '')}\n```"
+        f"⏱️ **Audio Length:** `{dur_sec:.1f}s` | **CapCut Scene Timings (Dynamic Rhythm):**\n" + "\n".join(timing_lines)
     )
 
-    # Generate scene images automatically & post scene prompts
+    thumb_prompt = (data.get("thumbnail_prompt") or "").strip()
+    if thumb_prompt:
+        post_code_block("🎨 **Thumbnail / Cover Image Prompt (1-Tap Copy):**", thumb_prompt)
+
+    post_code_block("**Voiceover Script (1-Tap Copy):**", data.get("voiceover", ""))
+
     generated_imgs = []
+    real_imgs = []
     for idx, sc in enumerate(scenes, 1):
         t1, t2 = spans[idx - 1]
         prompt_txt = (sc.get("image_prompt") or "").strip()
@@ -574,9 +593,11 @@ def send_pack(header, data, prefix_tag, mp3_path, srt_path, zip_path, dur_sec, l
         beat_tag = f" | *{beat_txt}*" if beat_txt else ""
 
         img_file = f"{prefix_tag}_scene_{idx}.png"
-        ok_img = generate_scene_image(prompt_txt, img_file, fallback_label=beat_txt or f"Scene {idx}")
+        ok_img, is_ai_img = generate_scene_image(prompt_txt, img_file, fallback_label=beat_txt or f"Scene {idx}")
         if ok_img:
             generated_imgs.append(img_file)
+            if is_ai_img:
+                real_imgs.append(img_file)
 
         post_discord(
             f"**Scene {idx} Image Prompt** *(CapCut: `{fmt_mmss(t1)}–{fmt_mmss(t2)}`{beat_tag})*:\n"
@@ -586,34 +607,45 @@ def send_pack(header, data, prefix_tag, mp3_path, srt_path, zip_path, dur_sec, l
             f"🎬 *CapCut Effect:* {motion_txt}"
         )
 
-    # Post 1-Tap Muse AI / Google Flow Master Director Prompt
+    # Attach generated 3D scene images directly to Discord (in batches of 4)
+    if real_imgs:
+        for b in range(0, len(real_imgs), 4):
+            batch = real_imgs[b:b + 4]
+            post_attachments(
+                batch,
+                f"🖼️ **{label} — Generated 3D Scene Images ({b + 1}–{b + len(batch)})** *(Save kar ke Google Flow / Muse AI / CapCut mein bhi use kar sakte hain)*"
+            )
+
     master_director = build_muse_director_prompt(data, spans, style_lock)
-    post_discord(
-        f"🤖 **Muse AI / Google Flow Master Director Prompt (1-Tap Copy — No Face/Style Drift):**\n"
-        f"```text\n{master_director}\n```"
+    post_code_block(
+        "🤖 **Muse AI / Google Flow Master Director Prompt (1-Tap Copy — No Face/Style Drift):**",
+        master_director,
     )
 
     seo_raw = data.get("seo_keywords") or ""
     seo_txt = " | ".join(str(x).strip() for x in seo_raw if str(x).strip()) if isinstance(seo_raw, list) else str(seo_raw).strip()
-    caption_txt = f"{data.get('caption', '')}\n\nSearch Topics: {seo_txt}\n{data.get('hashtags', '')}".strip()
+
+    tags_raw = data.get("hashtags") or ""
+    if isinstance(tags_raw, list):
+        tags_txt = " ".join(str(x).strip() for x in tags_raw if str(x).strip())
+    else:
+        tags_txt = str(tags_raw).strip()
+
+    caption_txt = f"{data.get('caption', '')}\n\nSearch Topics: {seo_txt}\n{tags_txt}".strip()
     pinned_txt = (data.get("pinned_comment") or "").strip()
     sfx_raw = data.get("sfx_checklist") or ""
     sfx_txt = ", ".join(sfx_raw) if isinstance(sfx_raw, list) else str(sfx_raw).strip()
 
-    post_discord(
-        f"**TikTok Caption, SEO & Hashtags (1-Tap Copy):**\n```text\n{caption_txt}\n```\n"
-        f"💬 **Pinned Comment Bait (Post ke foran baad pin karein — 1-Tap Copy):**\n```text\n{pinned_txt}\n```\n"
-        f"🔊 **CapCut SFX Checklist:** `{sfx_txt}`"
-    )
+    post_code_block("**TikTok Caption, SEO & Hashtags (1-Tap Copy):**", caption_txt)
+    post_code_block("💬 **Pinned Comment Bait (Post ke foran baad pin karein — 1-Tap Copy):**", pinned_txt)
+    post_discord(f"🔊 **CapCut SFX Checklist:** `{sfx_txt}`")
 
-    # Render Ready-to-Post MP4 Video via FFmpeg
     auto_mp4 = render_auto_video(generated_imgs, spans, mp3_path, f"{prefix_tag}_READY.mp4")
-
     if auto_mp4 and os.path.exists(auto_mp4):
         post_attachments(
             [auto_mp4],
             f"🎬 **READY-TO-POST 3D VIDEO ({label})**\n"
-            f"• Auto-generated 3D scenes + smooth zoom/pan + synced English voiceover!\n"
+            f"• Auto-generated scenes + smooth zoom/pan + synced English voiceover!\n"
             f"• Direct save karein aur TikTok par post karein (ya CapCut mein `.srt` subtitles add karein).",
         )
 
@@ -657,7 +689,7 @@ def main():
         '"capcut_note": "short zoom/pan + ambient SFX"} (4 items)], '
         '"caption": "1 engaging curiosity line + 1 save/comment CTA", '
         '"seo_keywords": ["4 high-search English TikTok phrases for kids Islamic habits"], '
-        '"hashtags": "6 relevant hashtags", '
+        '"hashtags": "#IslamicHabits #MuslimKids #DailySunnah #GoodHabits #Kindness #NoorEEman", '
         '"pinned_comment": "1 warm engaging question to pin in comments for higher engagement", '
         '"sfx_checklist": ["3-4 natural ambient SFX names to search in CapCut like birds chirping, gentle footsteps, water pouring"]}'
     )
@@ -702,7 +734,7 @@ def main():
         '"capcut_note": "e.g., Slow Zoom In 100%->118% + mechanical click SFX"} (7 items)], '
         '"caption": "1 punchy curiosity hook + 1 conversion CTA", '
         '"seo_keywords": ["4 high-search English TikTok/YouTube search queries"], '
-        '"hashtags": "6 high-RPM hashtags", '
+        '"hashtags": "#HowItWorks #Engineering3D #TechExplained #ScienceShorts #ViralTech #PhysicsFacts", '
         '"pinned_comment": "1 curiosity-driven comment bait question to pin immediately after posting", '
         '"sfx_checklist": ["4 exact CapCut sound effect search terms like Whoosh, Mechanical Click, Electric Hum, Bass Hit"]}'
     )
