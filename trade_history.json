@@ -5,7 +5,20 @@
     "expired": 0,
     "net_r": 6.19
   },
-  "open_trades": [],
+  "open_trades": [
+    {
+      "id": "2026-12-01_0127",
+      "time_pkt": "Tue 01 Dec 2026 \u2014 01:27 AM PKT",
+      "ts": 1796070439,
+      "pair": "GOLD",
+      "action": "SELL",
+      "entry": 3655.0,
+      "sl": 3662.36,
+      "tp": 3640.28,
+      "rr": 2.0,
+      "be_alerted": false
+    }
+  ],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
