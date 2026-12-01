@@ -85,9 +85,9 @@ STARTER_TECH = [
 
 
 def get_webhook():
-    url = (os.getenv("CONTENT_WEBHOOK") or os.getenv("DISCORD_WEBHOOK") or "").strip()
+    url = os.getenv("CONTENT_WEBHOOK", "").strip()
     if not url:
-        raise RuntimeError("CONTENT_WEBHOOK ya DISCORD_WEBHOOK secret nahi mili.")
+        raise RuntimeError("CONTENT_WEBHOOK secret nahi mili! GitHub Secrets mein CONTENT_WEBHOOK add karein.")
     return url
 
 
@@ -252,7 +252,6 @@ async def _synthesize(clean_text, voice, rate, pitch, mp3_path, srt_path):
 
 
 def generate_audio_and_srt(text, voice, rate, pitch, mp3_path, srt_path):
-    # Preserve natural punctuation (commas, dashes, question/exclamation marks) for expressive human intonation
     clean = (text or "").replace("*", "").replace("#", "")
     clean = re.sub(r"\n+", " ... ", clean)
     clean = re.sub(r"\s+", " ", clean).strip()
@@ -391,7 +390,6 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
     for i, (t1, t2) in enumerate(spans):
         timing_lines.append(f"• **Scene {i + 1}:** `{fmt_mmss(t1)} – {fmt_mmss(t2)}` ({max(0.5, t2 - t1):.1f}s)")
 
-    # STEP 1: Overview, Cover & CapCut Clip Timings
     post_discord(
         f"{header}\n"
         f"**Title:** {data.get('title', '')}\n"
@@ -403,7 +401,6 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
     if thumb_prompt:
         post_code_block("🎨 **STEP 1 (Optional) — Cover / Thumbnail Image Prompt:**", thumb_prompt)
 
-    # STEP 2: Scene Image Prompts + Google Flow Motion Prompts
     for idx, sc in enumerate(scenes, 1):
         t1, t2 = spans[idx - 1]
         prompt_txt = (sc.get("image_prompt") or "").strip()
@@ -418,7 +415,6 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
             f"🎬 *CapCut Transition / SFX:* {motion_txt}"
         )
 
-    # STEP 3: Voiceover Script, Audio ZIP + SRT + CapCut SFX
     post_code_block("🎙️ **STEP 3 — Natural Human Voiceover Script (Reference / Custom TTS ke liye):**", data.get("voiceover", ""))
 
     sfx_raw = data.get("sfx_checklist") or ""
@@ -434,7 +430,6 @@ def send_pack(header, data, mp3_path, srt_path, zip_path, dur_sec, label, is_tec
             f"• **CapCut Sound FX lagayein:** `{sfx_txt}`",
         )
 
-    # STEP 4: TikTok Upload Caption, SEO & Pinned Comment
     seo_raw = data.get("seo_keywords") or ""
     seo_txt = " | ".join(str(x).strip() for x in seo_raw if str(x).strip()) if isinstance(seo_raw, list) else str(seo_raw).strip()
 
@@ -460,7 +455,7 @@ def main():
     islamic_topic = pick_fresh_topic("islamic", STARTER_ISLAMIC, used["islamic"])
     tech_topic = pick_fresh_topic("tech", STARTER_TECH, used["tech"])
 
-    # 1) Islamic 4-Clip Pack (Natural Expressive Voice: en-US-AvaMultilingualNeural)
+    # 1) Islamic 4-Clip Pack
     p_islamic = (
         f"Create a heartwarming 100% ENGLISH 3D animated TikTok pack (4 simple visual teaching clips) "
         f"on this daily Islamic good habit: {islamic_topic}.\n"
@@ -506,7 +501,7 @@ def main():
         is_tech=False,
     )
 
-    # 2) High-RPM "How It Works 3D" Pack (Natural Documentary Voice: en-US-BrianMultilingualNeural)
+    # 2) High-RPM "How It Works 3D" Pack
     p_tech = (
         f"Create a viral 100% ENGLISH 65-second TikTok / YouTube Shorts explainer pack (High-RPM Tier-1 US/UK style) on: {tech_topic}.\n"
         f"STRICT VISUAL STYLE LOCK (MUST include in EVERY scene image_prompt so all 7 scenes look like the same 3D studio): {TECH_STYLE_LOCK}\n"
