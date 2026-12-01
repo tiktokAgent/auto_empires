@@ -1,24 +1,11 @@
 {
   "stats": {
     "wins": 3,
-    "losses": 2,
+    "losses": 3,
     "expired": 0,
-    "net_r": 5.19
+    "net_r": 4.19
   },
-  "open_trades": [
-    {
-      "id": "2026-12-01_0738",
-      "time_pkt": "Tue 01 Dec 2026 \u2014 07:38 AM PKT",
-      "ts": 1796092734,
-      "pair": "GOLD",
-      "action": "SELL",
-      "entry": 3631.75,
-      "sl": 3650.0,
-      "tp": 3595.25,
-      "rr": 2.0,
-      "be_alerted": false
-    }
-  ],
+  "open_trades": [],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
@@ -82,6 +69,22 @@
       "result": "LOSS (-1.0R)",
       "r_result": -1.0,
       "closed_ts": 1796092734,
+      "closed_date_pkt": "2026-12-01"
+    },
+    {
+      "id": "2026-12-01_0738",
+      "time_pkt": "Tue 01 Dec 2026 \u2014 07:38 AM PKT",
+      "ts": 1796092734,
+      "pair": "GOLD",
+      "action": "SELL",
+      "entry": 3631.75,
+      "sl": 3650.0,
+      "tp": 3595.25,
+      "rr": 2.0,
+      "be_alerted": false,
+      "result": "LOSS (-1.0R)",
+      "r_result": -1.0,
+      "closed_ts": 1796117823,
       "closed_date_pkt": "2026-12-01"
     }
   ]
