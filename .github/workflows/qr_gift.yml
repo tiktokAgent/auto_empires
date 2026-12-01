@@ -1,0 +1,29 @@
+name: Auto QR Gift Orders (Discord)
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  process_orders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests qrcode pillow cryptography
+      - env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          QR_ORDERS_CHANNEL_ID: ${{ secrets.QR_ORDERS_CHANNEL_ID }}
+        run: python qr_gift.py
+      - name: Publish Gifts & Save Order State
+        run: |
+          git config user.name "Auto Empires Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add gifts/ processed_qr_orders.json || true
+          git diff --staged --quiet || (git commit -m "Publish Discord QR gift orders" && git pull --rebase origin main && git push)
