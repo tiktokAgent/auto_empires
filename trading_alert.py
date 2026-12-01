@@ -34,9 +34,9 @@ PREFERRED = [
 
 
 def get_webhook():
-    url = (os.getenv("TRADING_WEBHOOK") or os.getenv("DISCORD_WEBHOOK") or "").strip()
+    url = os.getenv("TRADING_WEBHOOK", "").strip()
     if not url:
-        raise RuntimeError("TRADING_WEBHOOK ya DISCORD_WEBHOOK secret nahi mili.")
+        raise RuntimeError("TRADING_WEBHOOK secret nahi mili! GitHub Secrets mein TRADING_WEBHOOK add karein.")
     return url
 
 
@@ -101,7 +101,7 @@ def parse_json_obj(raw):
     raise ValueError("Valid JSON not found")
 
 
-def ask_groq_json(prompt):
+def ask_groq_json(prompt, exclude_model=None):
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
         raise RuntimeError("GROQ_API_KEY secret nahi mili.")
@@ -109,6 +109,8 @@ def ask_groq_json(prompt):
     models = [m.id for m in client.models.list().data if getattr(m, "active", True)]
     chat = [m for m in models if not any(k in m.lower() for k in NON_CHAT)]
     ranked = [m for m in PREFERRED if m in chat] + [m for m in sorted(chat) if m not in PREFERRED]
+    if exclude_model and len(ranked) > 1:
+        ranked = [m for m in ranked if m != exclude_model] + [exclude_model]
     last_err = None
     for m in ranked[:8]:
         try:
@@ -119,40 +121,59 @@ def ask_groq_json(prompt):
                     {"role": "user", "content": prompt},
                 ],
             )
-            return parse_json_obj(r.choices[0].message.content or "")
+            return parse_json_obj(r.choices[0].message.content or ""), m
         except Exception as e:
             last_err = e
     raise RuntimeError(f"Groq JSON fail: {last_err}")
 
 
-def ask_auditor_json(prompt):
+def discover_gemini_models(key):
+    """Fetches currently active Gemini Flash/Pro models dynamically so deprecated models never cause 404."""
+    preferred_order = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+        "gemini-3-flash-preview",
+        "gemini-2.0-flash",
+    ]
+    try:
+        r = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={key}", timeout=15)
+        if r.status_code == 200:
+            found = []
+            for m in r.json().get("models", []):
+                methods = m.get("supportedGenerationMethods") or []
+                name = (m.get("name") or "").replace("models/", "")
+                if "generateContent" in methods and "gemini" in name.lower():
+                    if not any(x in name.lower() for x in ("embedding", "imagen", "veo", "tts", "image", "audio", "robotics", "computer")):
+                        found.append(name)
+            if found:
+                ranked = [x for x in preferred_order if x in found] + [x for x in found if x not in preferred_order]
+                return ranked[:5]
+    except Exception:
+        pass
+    return preferred_order
+
+
+def ask_auditor_json(prompt, exclude_groq_model=None):
     key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not key:
-        return ask_groq_json(prompt), "Groq Strict Auditor"
+    if key:
+        sys_prompt = "Return ONLY valid JSON with no extra text.\n\n" + prompt
+        for model in discover_gemini_models(key):
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+                r = requests.post(url, json={"contents": [{"parts": [{"text": sys_prompt}]}]}, timeout=45)
+                if r.status_code == 200:
+                    parts = r.json()["candidates"][0]["content"]["parts"]
+                    txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+                    if txt:
+                        return parse_json_obj(txt), f"Gemini ({model})"
+                else:
+                    print(f"Gemini {model} HTTP {r.status_code}: {r.text[:120]}")
+            except Exception as e:
+                print(f"Gemini {model} skip: {str(e)[:90]}")
 
-    last_err = "unknown"
-    sys_prompt = "Return ONLY valid JSON with no extra text.\n\n" + prompt
-    for model in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"):
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-            r = requests.post(url, json={"contents": [{"parts": [{"text": sys_prompt}]}]}, timeout=45)
-            if r.status_code == 200:
-                parts = r.json()["candidates"][0]["content"]["parts"]
-                txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-                if txt:
-                    return parse_json_obj(txt), f"Gemini ({model})"
-            else:
-                err_msg = ""
-                try:
-                    err_msg = r.json().get("error", {}).get("message", "")[:90]
-                except Exception:
-                    pass
-                last_err = f"{model} HTTP {r.status_code} {err_msg}".strip()
-        except Exception as e:
-            last_err = str(e)[:90]
-
-    print("Gemini fallback reason:", last_err)
-    return ask_groq_json(prompt), f"Groq Fallback ({last_err})"
+    data, g_model = ask_groq_json(prompt, exclude_model=exclude_groq_model)
+    return data, f"Dual-AI Auditor ({g_model})"
 
 
 def fetch_usd_news(now_pkt):
@@ -586,7 +607,6 @@ def main():
 
     market_text = "\n".join(v["text"] for v in market_map.values())
 
-    # Special Sunday Night Weekly Outlook Mode
     if now.weekday() == 6:
         p_sun = (
             "You are an institutional Gold & Silver strategist preparing a Sunday Weekly Outlook for an MT5 trader.\n"
@@ -598,7 +618,7 @@ def main():
             '"best_days": "Which days look cleanest to trade and which days to be extra careful around Red news", '
             '"urdu_plan": "3-4 crisp lines in Roman Urdu summarizing the weekly gameplan"}'
         )
-        sun_data = ask_groq_json(p_sun)
+        sun_data, _ = ask_groq_json(p_sun)
         chart_path = generate_chart_png("GOLD", market_map["GOLD"]) if "GOLD" in market_map else None
         msg = (
             f"🗓️ **SUNDAY WEEKLY MARKET OUTLOOK — {now_str}**\n"
@@ -644,7 +664,7 @@ def main():
         '"why": "2 short crisp lines explaining setup", '
         '"urdu_instruction": "2-3 simple lines in Roman Urdu telling exact MT5 steps"}'
     )
-    s1 = ask_groq_json(p1)
+    s1, s1_model = ask_groq_json(p1)
 
     p2 = (
         "You are a strict Risk Manager auditing a proposed Gold/Silver trade.\n"
@@ -656,7 +676,7 @@ def main():
         '"risk_warning": "1 short line", '
         '"urdu_decision": "2 clear lines in Roman Urdu: trade lagayen ya intezar karein"}'
     )
-    s2, auditor = ask_auditor_json(p2)
+    s2, auditor = ask_auditor_json(p2, exclude_groq_model=s1_model)
 
     action = str(s1.get("action", "NO TRADE")).upper().strip()
     pair = str(s1.get("pair", "NONE")).upper().strip()
@@ -720,7 +740,6 @@ def main():
 
     save_history(history)
 
-    # Generate 1H chart PNG for the selected pair (or Gold if NO TRADE)
     chart_pair = pair if pair in market_map else ("GOLD" if "GOLD" in market_map else next(iter(market_map)))
     chart_path = generate_chart_png(chart_pair, market_map[chart_pair], action, entry, sl, tp, valid_levels)
 
