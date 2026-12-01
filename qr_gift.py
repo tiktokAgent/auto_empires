@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 PROCESSED_FILE = "processed_qr_orders.json"
 EXPIRY_DAYS = 45
+MAX_PHOTOS = 15
 
 
 def load_processed():
@@ -62,6 +63,7 @@ def parse_order_text(raw_text):
     names = ""
     occasion = "Happy New Year 2027"
     pin_code = ""
+    song_url = ""
     message = ""
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -74,6 +76,8 @@ def parse_order_text(raw_text):
             occasion = ln.split(":", 1)[1].strip()
         elif low.startswith(("pin:", "code:", "password:")):
             pin_code = re.sub(r"[^0-9A-Za-z]", "", ln.split(":", 1)[1].strip())[:8]
+        elif low.startswith(("song:", "music:", "link:")):
+            song_url = ln.split(":", 1)[1].strip()
         elif low.startswith(("message:", "msg:", "note:", "letter:")):
             message = ln.split(":", 1)[1].strip()
         else:
@@ -100,12 +104,12 @@ def parse_order_text(raw_text):
     if not message:
         message = "Wishing you endless joy, love, and unforgettable memories!"
 
-    return names.strip(), occasion.strip(), pin_code.strip(), message.strip()
+    return names.strip(), occasion.strip(), pin_code.strip(), song_url.strip(), message.strip()
 
 
 def download_and_optimize_photos(attachments, gift_dir):
     saved_files = []
-    for att in (attachments or [])[:10]:
+    for att in (attachments or [])[:MAX_PHOTOS]:
         ctype = (att.get("content_type") or "").lower()
         fname = (att.get("filename") or "").lower()
         url = att.get("url") or ""
@@ -142,8 +146,8 @@ def encrypt_secret_payload(secret_dict, pin_code):
     }
 
 
-def build_gift_html(names, occasion, message, pin_code, photo_files, expires_ts):
-    secret_obj = {"message": message, "photos": photo_files}
+def build_gift_html(names, occasion, message, pin_code, song_url, photo_files, expires_ts):
+    secret_obj = {"message": message, "photos": photo_files, "song": song_url}
     if pin_code:
         sec_block = encrypt_secret_payload(secret_obj, pin_code)
     else:
@@ -167,48 +171,87 @@ def build_gift_html(names, occasion, message, pin_code, photo_files, expires_ts)
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background: radial-gradient(circle at top, #17203a 0%, #070b14 75%);
+    background: radial-gradient(circle at top, #17203a 0%, #070b14 78%);
     color: #f8fafc; min-height: 100vh; overflow-x: hidden; text-align: center;
   }}
   canvas#fw {{ position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }}
-  .wrap {{ position: relative; z-index: 2; max-width: 480px; margin: 0 auto; padding: 28px 18px 70px; }}
+  .wrap {{ position: relative; z-index: 2; max-width: 480px; margin: 0 auto; padding: 24px 16px 85px; }}
   .badge {{
     display: inline-block; padding: 6px 16px; border-radius: 999px;
     background: rgba(251, 191, 36, 0.14); border: 1px solid rgba(251, 191, 36, 0.45);
-    color: #fbbf24; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 14px;
+    color: #fbbf24; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px;
   }}
   h1 {{
-    font-size: 2.05rem; line-height: 1.2;
+    font-size: 2rem; line-height: 1.2;
     background: linear-gradient(135deg, #fde68a, #f59e0b, #fef3c7);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 8px;
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 6px;
   }}
-  .names {{ font-size: 1.25rem; color: #e2e8f0; font-weight: 600; margin-bottom: 24px; }}
+  .names {{ font-size: 1.2rem; color: #e2e8f0; font-weight: 600; margin-bottom: 20px; }}
+  .reel-stage {{
+    position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 22px;
+    overflow: hidden; background: #0f172a; border: 2px solid rgba(251, 191, 36, 0.5);
+    box-shadow: 0 18px 45px rgba(0,0,0,0.6); margin-bottom: 18px; display: none;
+  }}
+  .reel-slide {{
+    position: absolute; inset: 0; opacity: 0; transition: opacity 1.1s ease-in-out;
+  }}
+  .reel-slide.active {{ opacity: 1; z-index: 2; }}
+  .reel-slide img {{
+    width: 100%; height: 100%; object-fit: cover;
+    animation: kenBurns 7s ease-in-out infinite alternate;
+  }}
+  .reel-slide:nth-child(even) img {{
+    animation: kenBurnsAlt 7s ease-in-out infinite alternate;
+  }}
+  @keyframes kenBurns {{
+    0% {{ transform: scale(1.0) translate(0, 0); }}
+    100% {{ transform: scale(1.13) translate(-1.5%, -1.5%); }}
+  }}
+  @keyframes kenBurnsAlt {{
+    0% {{ transform: scale(1.12) translate(1.5%, 1%); }}
+    100% {{ transform: scale(1.0) translate(0, 0); }}
+  }}
+  .reel-bars {{
+    position: absolute; top: 10px; left: 12px; right: 12px; z-index: 5;
+    display: flex; gap: 5px;
+  }}
+  .reel-bar {{
+    flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,0.28); overflow: hidden;
+  }}
+  .reel-bar.done {{ background: #fbbf24; }}
+  .reel-controls {{
+    position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 5;
+    display: flex; justify-content: space-between; align-items: center;
+  }}
+  .ctrl-btn {{
+    background: rgba(15, 23, 42, 0.72); color: #fde68a; border: 1px solid rgba(251,191,36,0.45);
+    border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
+    backdrop-filter: blur(6px);
+  }}
   .envelope-box {{
     background: linear-gradient(145deg, rgba(30,41,59,0.88), rgba(15,23,42,0.96));
     border: 1.5px solid rgba(251, 191, 36, 0.45);
-    border-radius: 20px; padding: 24px 20px; margin-bottom: 24px;
-    box-shadow: 0 15px 35px rgba(0,0,0,0.45); cursor: pointer; transition: transform 0.25s ease;
+    border-radius: 20px; padding: 22px 18px; margin-bottom: 18px;
+    box-shadow: 0 15px 35px rgba(0,0,0,0.45); cursor: pointer;
   }}
-  .envelope-box:active {{ transform: scale(0.98); }}
-  .env-icon {{ font-size: 44px; margin-bottom: 10px; }}
+  .env-icon {{ font-size: 42px; margin-bottom: 8px; }}
   .env-hint {{ color: #fbbf24; font-weight: 600; font-size: 0.95rem; }}
   .secret-msg {{
-    display: none; margin-top: 16px; padding-top: 16px;
+    display: none; margin-top: 14px; padding-top: 14px;
     border-top: 1px dashed rgba(251,191,36,0.35);
     font-size: 1.05rem; line-height: 1.65; color: #f1f5f9; white-space: pre-line;
   }}
   .envelope-box.open .secret-msg {{ display: block; animation: fadeIn 0.6s ease; }}
-  .gallery {{ display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 18px; }}
-  .photo-card {{
-    background: rgba(30,41,59,0.72); border: 1px solid rgba(251,191,36,0.3);
-    border-radius: 18px; padding: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+  .song-link {{
+    display: none; margin-top: 12px; padding: 12px 20px; border-radius: 14px;
+    background: linear-gradient(135deg, #fbbf24, #d97706); color: #0f172a;
+    font-weight: 700; text-decoration: none; font-size: 0.95rem;
   }}
-  .photo-card img {{ width: 100%; border-radius: 12px; display: block; object-fit: cover; max-height: 460px; }}
   .music-btn {{
-    position: fixed; bottom: 18px; right: 18px; z-index: 10;
+    position: fixed; bottom: 16px; right: 16px; z-index: 10;
     background: #fbbf24; color: #0f172a; border: none; border-radius: 999px;
     padding: 10px 16px; font-weight: 700; font-size: 13px; cursor: pointer;
-    box-shadow: 0 6px 20px rgba(251,191,36,0.4);
+    box-shadow: 0 6px 20px rgba(251,191,36,0.45);
   }}
   .overlay {{
     position: fixed; inset: 0; z-index: 50; background: rgba(7, 11, 20, 0.98);
@@ -250,16 +293,26 @@ def build_gift_html(names, occasion, message, pin_code, photo_files, expires_ts)
   <h1 id="occTitle"></h1>
   <div class="names" id="pairNames"></div>
 
+  <div class="reel-stage" id="reelStage">
+    <div class="reel-bars" id="reelBars"></div>
+    <div id="reelSlides"></div>
+    <div class="reel-controls">
+      <button class="ctrl-btn" onclick="stepSlide(-1)">◀ Prev</button>
+      <button class="ctrl-btn" id="playPauseBtn" onclick="togglePlay()">⏸ Pause</button>
+      <button class="ctrl-btn" onclick="stepSlide(1)">Next ▶</button>
+    </div>
+  </div>
+
   <div class="envelope-box" id="envBox" onclick="openEnvelope()">
     <div class="env-icon">💌</div>
     <div class="env-hint" id="envHint">Tap to Open Your Secret Letter</div>
     <div class="secret-msg" id="secMsg"></div>
   </div>
 
-  <div class="gallery" id="photoGallery"></div>
+  <a id="songBtn" class="song-link" target="_blank" rel="noopener">🎵 Play Dedicated Song</a>
 </div>
 
-<button class="music-btn" onclick="playChime()">✨ Play Chime</button>
+<button class="music-btn" id="musicBtn" onclick="toggleMusic()">🎵 Music On</button>
 
 <script>
 const DATA = {cfg};
@@ -267,20 +320,64 @@ document.getElementById('occTitle').textContent = DATA.occasion;
 document.getElementById('pairNames').textContent = DATA.names;
 document.getElementById('lockNames').textContent = DATA.names;
 
+let slideIdx = 0, slideTimer = null, isPlaying = true, totalSlides = 0;
+
+function showSlide(n) {{
+  const slides = document.querySelectorAll('.reel-slide');
+  const bars = document.querySelectorAll('.reel-bar');
+  if (!slides.length) return;
+  slideIdx = (n + slides.length) % slides.length;
+  slides.forEach((s, i) => s.classList.toggle('active', i === slideIdx));
+  bars.forEach((b, i) => b.classList.toggle('done', i <= slideIdx));
+}}
+
+function stepSlide(dir) {{
+  showSlide(slideIdx + dir);
+  if (isPlaying) restartTimer();
+}}
+
+function restartTimer() {{
+  if (slideTimer) clearInterval(slideTimer);
+  if (totalSlides > 1) {{
+    slideTimer = setInterval(() => showSlide(slideIdx + 1), 3800);
+  }}
+}}
+
+function togglePlay() {{
+  isPlaying = !isPlaying;
+  document.getElementById('playPauseBtn').textContent = isPlaying ? '⏸ Pause' : '▶ Play';
+  if (isPlaying) restartTimer();
+  else if (slideTimer) clearInterval(slideTimer);
+}}
+
 function renderSecret(payload) {{
   document.getElementById('secMsg').textContent = payload.message || '';
-  const gal = document.getElementById('photoGallery');
-  gal.innerHTML = '';
-  (payload.photos || []).forEach((src, i) => {{
-    if (!src) return;
-    const card = document.createElement('div');
-    card.className = 'photo-card';
-    const img = document.createElement('img');
-    img.src = src;
-    img.alt = 'Memory ' + (i + 1);
-    card.appendChild(img);
-    gal.appendChild(card);
-  }});
+  if (payload.song && payload.song.startsWith('http')) {{
+    const sb = document.getElementById('songBtn');
+    sb.href = payload.song;
+    sb.style.display = 'inline-block';
+  }}
+  const photos = (payload.photos || []).filter(Boolean);
+  totalSlides = photos.length;
+  if (totalSlides > 0) {{
+    const stage = document.getElementById('reelStage');
+    const slidesBox = document.getElementById('reelSlides');
+    const barsBox = document.getElementById('reelBars');
+    slidesBox.innerHTML = ''; barsBox.innerHTML = '';
+    photos.forEach((src, i) => {{
+      const d = document.createElement('div');
+      d.className = 'reel-slide' + (i === 0 ? ' active' : '');
+      const img = document.createElement('img');
+      img.src = src; img.alt = 'Memory ' + (i + 1);
+      d.appendChild(img); slidesBox.appendChild(d);
+
+      const b = document.createElement('div');
+      b.className = 'reel-bar' + (i === 0 ? ' done' : '');
+      barsBox.appendChild(b);
+    }});
+    stage.style.display = 'block';
+    restartTimer();
+  }}
 }}
 
 if (DATA.expires_ts && (Date.now() / 1000) > DATA.expires_ts) {{
@@ -316,7 +413,7 @@ async function unlockGift() {{
     const payload = JSON.parse(new TextDecoder().decode(plainBuf));
     renderSecret(payload);
     document.getElementById('pinOverlay').style.display = 'none';
-    playChime();
+    startMelody();
   }} catch (e) {{
     errEl.textContent = 'Incorrect PIN — try again!';
   }}
@@ -327,25 +424,49 @@ function openEnvelope() {{
   if (!box.classList.contains('open')) {{
     box.classList.add('open');
     document.getElementById('envHint').textContent = '✨ Special Message Unlocked ✨';
-    playChime();
+    startMelody();
   }}
 }}
 
-function playChime() {{
+// Built-in Soft Romantic Piano Loop (Zero Copyright)
+let audioCtx = null, melodyTimer = null, musicPlaying = false;
+const MELODY = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.00, 698.46, 523.25, 659.25, 783.99, 1046.50];
+let noteStep = 0;
+
+function playNote(freq) {{
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.055, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 1.1);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(); osc.stop(audioCtx.currentTime + 1.15);
+}}
+
+function startMelody() {{
+  if (musicPlaying) return;
   try {{
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, idx) => {{
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine'; osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.08, ctx.currentTime + idx * 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.18 + 0.9);
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + idx * 0.18);
-      osc.stop(ctx.currentTime + idx * 0.18 + 0.95);
-    }});
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    musicPlaying = true;
+    document.getElementById('musicBtn').textContent = '🔊 Mute';
+    playNote(MELODY[noteStep++ % MELODY.length]);
+    melodyTimer = setInterval(() => {{
+      if (musicPlaying) playNote(MELODY[noteStep++ % MELODY.length]);
+    }}, 520);
   }} catch (e) {{}}
+}}
+
+function toggleMusic() {{
+  if (!musicPlaying) {{
+    startMelody();
+  }} else {{
+    musicPlaying = false;
+    if (melodyTimer) clearInterval(melodyTimer);
+    document.getElementById('musicBtn').textContent = '🎵 Music On';
+  }}
 }}
 
 const c = document.getElementById('fw'), ctx = c.getContext('2d');
@@ -383,7 +504,7 @@ loop();
 </html>"""
 
 
-def make_luxury_qr_card(live_url, names, occasion, pin_code, out_png):
+def make_luxury_qr_card(live_url, names, occasion, has_pin, out_png):
     W, H = 900, 1350
     card = Image.new("RGB", (W, H), "#0b1120")
     draw = ImageDraw.Draw(card)
@@ -417,8 +538,8 @@ def make_luxury_qr_card(live_url, names, occasion, pin_code, out_png):
     card.paste(qr_img, (qx, qy))
 
     draw_centered(960, "Scan with Phone Camera to Open", f_sub, "#f8fafc")
-    if pin_code:
-        draw_centered(1030, f"Secret Unlock PIN: {pin_code}", f_sub, "#fbbf24")
+    if has_pin:
+        draw_centered(1030, "Protected with Private Secret PIN", f_sub, "#fbbf24")
     else:
         draw_centered(1030, "Tap Envelope Inside for Secret Note", f_sm, "#94a3b8")
 
@@ -502,7 +623,7 @@ def main():
             processed.append(mid)
             continue
 
-        names, occasion, pin_code, message = parse_order_text(content)
+        names, occasion, pin_code, song_url, message = parse_order_text(content)
         if not names:
             names = "Someone Special"
 
@@ -511,7 +632,7 @@ def main():
         os.makedirs(gift_dir, exist_ok=True)
 
         photo_files = download_and_optimize_photos(attachments, gift_dir)
-        html_code = build_gift_html(names, occasion, message, pin_code, photo_files, expires_ts)
+        html_code = build_gift_html(names, occasion, message, pin_code, song_url, photo_files, expires_ts)
 
         with open(os.path.join(gift_dir, "index.html"), "w", encoding="utf-8") as f:
             f.write(html_code)
@@ -520,15 +641,14 @@ def main():
 
         live_url = f"https://{owner.lower()}.github.io/{repo}/gifts/{slug}/"
         card_png = f"QR_Gift_{slug}.png"
-        make_luxury_qr_card(live_url, names, occasion, pin_code, card_png)
+        make_luxury_qr_card(live_url, names, occasion, bool(pin_code), card_png)
 
-        sec_note = f"AES-256 Encrypted (`PIN: {pin_code}`)" if pin_code else "Open Link (No PIN)"
+        sec_note = f"AES-256 Encrypted (Secret PIN: `{pin_code}` — card par hidden hai)" if pin_code else "Open Link (No PIN)"
         caption = (
             f"🎁 **CUSTOM QR CODE GIFT READY!**\n"
             f"• **For:** `{names}` | **Occasion:** `{occasion}`\n"
-            f"• **Photos Included:** `{len(photo_files)}` | **Privacy:** `{sec_note}` *(Auto-expires in {EXPIRY_DAYS} days)*\n"
-            f"• **Live Link (30s mein active hoga):** {live_url}\n"
-            f"*(Neeche wala Luxury QR Gift Card save kar ke client ko WhatsApp kar dein!)*"
+            f"• **Photos Included:** `{len(photo_files)}` (Cinematic Reel + Music) | **Privacy:** `{sec_note}`\n"
+            f"• **Live Link:** {live_url}"
         )
         send_card_to_discord(token, channel_id, mid, card_png, caption)
         react_done(token, channel_id, mid)
