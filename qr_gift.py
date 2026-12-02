@@ -110,16 +110,14 @@ def parse_order_text(raw_text):
 def download_and_optimize_photos(attachments, gift_dir):
     saved_files = []
     for att in (attachments or [])[:MAX_PHOTOS]:
-        ctype = (att.get("content_type") or "").lower()
-        fname = (att.get("filename") or "").lower()
         url = att.get("url") or ""
-        if not url:
-            continue
-        if "image" not in ctype and not fname.endswith((".jpg", ".jpeg", ".png", ".webp")):
+        size = int(att.get("size") or 0)
+        if not url or size > 20 * 1024 * 1024:
             continue
         try:
             r = requests.get(url, timeout=30)
-            if r.status_code == 200 and len(r.content) > 1000:
+            if r.status_code == 200 and len(r.content) > 500:
+                # Directly decode image bytes even if filename has no .jpg extension
                 img = Image.open(BytesIO(r.content)).convert("RGB")
                 img.thumbnail((1200, 1600), Image.Resampling.LANCZOS)
                 rand_name = f"img_{secrets.token_hex(8)}.jpg"
@@ -127,7 +125,7 @@ def download_and_optimize_photos(attachments, gift_dir):
                 img.save(out_path, format="JPEG", quality=84, optimize=True)
                 saved_files.append(rand_name)
         except Exception as e:
-            print("Image download skip:", e)
+            print("Attachment skip:", e)
     return saved_files
 
 
@@ -192,53 +190,29 @@ def build_gift_html(names, occasion, message, pin_code, song_url, photo_files, e
     overflow: hidden; background: #0f172a; border: 2px solid rgba(251, 191, 36, 0.5);
     box-shadow: 0 18px 45px rgba(0,0,0,0.6); margin-bottom: 18px; display: none;
   }}
-  .reel-slide {{
-    position: absolute; inset: 0; opacity: 0; transition: opacity 1.1s ease-in-out;
-  }}
+  .reel-slide {{ position: absolute; inset: 0; opacity: 0; transition: opacity 1.1s ease-in-out; }}
   .reel-slide.active {{ opacity: 1; z-index: 2; }}
-  .reel-slide img {{
-    width: 100%; height: 100%; object-fit: cover;
-    animation: kenBurns 7s ease-in-out infinite alternate;
-  }}
-  .reel-slide:nth-child(even) img {{
-    animation: kenBurnsAlt 7s ease-in-out infinite alternate;
-  }}
-  @keyframes kenBurns {{
-    0% {{ transform: scale(1.0) translate(0, 0); }}
-    100% {{ transform: scale(1.13) translate(-1.5%, -1.5%); }}
-  }}
-  @keyframes kenBurnsAlt {{
-    0% {{ transform: scale(1.12) translate(1.5%, 1%); }}
-    100% {{ transform: scale(1.0) translate(0, 0); }}
-  }}
-  .reel-bars {{
-    position: absolute; top: 10px; left: 12px; right: 12px; z-index: 5;
-    display: flex; gap: 5px;
-  }}
-  .reel-bar {{
-    flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,0.28); overflow: hidden;
-  }}
+  .reel-slide img {{ width: 100%; height: 100%; object-fit: cover; animation: kenBurns 7s ease-in-out infinite alternate; }}
+  .reel-slide:nth-child(even) img {{ animation: kenBurnsAlt 7s ease-in-out infinite alternate; }}
+  @keyframes kenBurns {{ 0% {{ transform: scale(1.0) translate(0, 0); }} 100% {{ transform: scale(1.13) translate(-1.5%, -1.5%); }} }}
+  @keyframes kenBurnsAlt {{ 0% {{ transform: scale(1.12) translate(1.5%, 1%); }} 100% {{ transform: scale(1.0) translate(0, 0); }} }}
+  .reel-bars {{ position: absolute; top: 10px; left: 12px; right: 12px; z-index: 5; display: flex; gap: 5px; }}
+  .reel-bar {{ flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,0.28); }}
   .reel-bar.done {{ background: #fbbf24; }}
-  .reel-controls {{
-    position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 5;
-    display: flex; justify-content: space-between; align-items: center;
-  }}
+  .reel-controls {{ position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 5; display: flex; justify-content: space-between; }}
   .ctrl-btn {{
     background: rgba(15, 23, 42, 0.72); color: #fde68a; border: 1px solid rgba(251,191,36,0.45);
     border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
-    backdrop-filter: blur(6px);
   }}
   .envelope-box {{
     background: linear-gradient(145deg, rgba(30,41,59,0.88), rgba(15,23,42,0.96));
-    border: 1.5px solid rgba(251, 191, 36, 0.45);
-    border-radius: 20px; padding: 22px 18px; margin-bottom: 18px;
-    box-shadow: 0 15px 35px rgba(0,0,0,0.45); cursor: pointer;
+    border: 1.5px solid rgba(251, 191, 36, 0.45); border-radius: 20px; padding: 22px 18px;
+    margin-bottom: 18px; box-shadow: 0 15px 35px rgba(0,0,0,0.45); cursor: pointer;
   }}
   .env-icon {{ font-size: 42px; margin-bottom: 8px; }}
   .env-hint {{ color: #fbbf24; font-weight: 600; font-size: 0.95rem; }}
   .secret-msg {{
-    display: none; margin-top: 14px; padding-top: 14px;
-    border-top: 1px dashed rgba(251,191,36,0.35);
+    display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed rgba(251,191,36,0.35);
     font-size: 1.05rem; line-height: 1.65; color: #f1f5f9; white-space: pre-line;
   }}
   .envelope-box.open .secret-msg {{ display: block; animation: fadeIn 0.6s ease; }}
@@ -248,9 +222,8 @@ def build_gift_html(names, occasion, message, pin_code, song_url, photo_files, e
     font-weight: 700; text-decoration: none; font-size: 0.95rem;
   }}
   .music-btn {{
-    position: fixed; bottom: 16px; right: 16px; z-index: 10;
-    background: #fbbf24; color: #0f172a; border: none; border-radius: 999px;
-    padding: 10px 16px; font-weight: 700; font-size: 13px; cursor: pointer;
+    position: fixed; bottom: 16px; right: 16px; z-index: 10; background: #fbbf24; color: #0f172a;
+    border: none; border-radius: 999px; padding: 10px 16px; font-weight: 700; font-size: 13px; cursor: pointer;
     box-shadow: 0 6px 20px rgba(251,191,36,0.45);
   }}
   .overlay {{
@@ -259,26 +232,22 @@ def build_gift_html(names, occasion, message, pin_code, song_url, photo_files, e
   }}
   .overlay input {{
     width: 190px; text-align: center; font-size: 1.5rem; letter-spacing: 6px;
-    padding: 12px; border-radius: 14px; border: 2px solid #fbbf24;
-    background: #1e293b; color: #fff; margin: 16px 0;
+    padding: 12px; border-radius: 14px; border: 2px solid #fbbf24; background: #1e293b; color: #fff; margin: 16px 0;
   }}
   .overlay button {{
-    background: linear-gradient(135deg, #fbbf24, #d97706);
-    color: #0f172a; font-weight: 700; border: none; border-radius: 12px;
-    padding: 12px 28px; font-size: 1rem; cursor: pointer;
+    background: linear-gradient(135deg, #fbbf24, #d97706); color: #0f172a;
+    font-weight: 700; border: none; border-radius: 12px; padding: 12px 28px; font-size: 1rem; cursor: pointer;
   }}
   @keyframes fadeIn {{ from {{ opacity: 0; transform: translateY(8px); }} to {{ opacity: 1; transform: translateY(0); }} }}
 </style>
 </head>
 <body>
 <canvas id="fw"></canvas>
-
 <div id="expiredOverlay" class="overlay">
   <div class="badge">Privacy Protection</div>
   <h2 style="color:#fde68a;margin-bottom:8px;">This Keepsake Has Expired</h2>
   <p style="color:#94a3b8;max-width:340px;line-height:1.5;">For client privacy, temporary memory pages are automatically closed after {EXPIRY_DAYS} days.</p>
 </div>
-
 <div id="pinOverlay" class="overlay">
   <div class="badge">AES-256 Encrypted Gift</div>
   <h2 style="color:#fde68a;margin-bottom:6px;">Enter Secret PIN</h2>
@@ -287,12 +256,10 @@ def build_gift_html(names, occasion, message, pin_code, song_url, photo_files, e
   <button onclick="unlockGift()">Unlock Surprise</button>
   <p id="pinErr" style="color:#f87171;margin-top:10px;font-size:0.85rem;"></p>
 </div>
-
 <div class="wrap">
   <div class="badge">Private Digital Keepsake</div>
   <h1 id="occTitle"></h1>
   <div class="names" id="pairNames"></div>
-
   <div class="reel-stage" id="reelStage">
     <div class="reel-bars" id="reelBars"></div>
     <div id="reelSlides"></div>
@@ -302,26 +269,20 @@ def build_gift_html(names, occasion, message, pin_code, song_url, photo_files, e
       <button class="ctrl-btn" onclick="stepSlide(1)">Next ▶</button>
     </div>
   </div>
-
   <div class="envelope-box" id="envBox" onclick="openEnvelope()">
     <div class="env-icon">💌</div>
     <div class="env-hint" id="envHint">Tap to Open Your Secret Letter</div>
     <div class="secret-msg" id="secMsg"></div>
   </div>
-
   <a id="songBtn" class="song-link" target="_blank" rel="noopener">🎵 Play Dedicated Song</a>
 </div>
-
 <button class="music-btn" id="musicBtn" onclick="toggleMusic()">🎵 Music On</button>
-
 <script>
 const DATA = {cfg};
 document.getElementById('occTitle').textContent = DATA.occasion;
 document.getElementById('pairNames').textContent = DATA.names;
 document.getElementById('lockNames').textContent = DATA.names;
-
 let slideIdx = 0, slideTimer = null, isPlaying = true, totalSlides = 0;
-
 function showSlide(n) {{
   const slides = document.querySelectorAll('.reel-slide');
   const bars = document.querySelectorAll('.reel-bar');
@@ -330,173 +291,99 @@ function showSlide(n) {{
   slides.forEach((s, i) => s.classList.toggle('active', i === slideIdx));
   bars.forEach((b, i) => b.classList.toggle('done', i <= slideIdx));
 }}
-
-function stepSlide(dir) {{
-  showSlide(slideIdx + dir);
-  if (isPlaying) restartTimer();
-}}
-
-function restartTimer() {{
-  if (slideTimer) clearInterval(slideTimer);
-  if (totalSlides > 1) {{
-    slideTimer = setInterval(() => showSlide(slideIdx + 1), 3800);
-  }}
-}}
-
+function stepSlide(dir) {{ showSlide(slideIdx + dir); if (isPlaying) restartTimer(); }}
+function restartTimer() {{ if (slideTimer) clearInterval(slideTimer); if (totalSlides > 1) slideTimer = setInterval(() => showSlide(slideIdx + 1), 3800); }}
 function togglePlay() {{
   isPlaying = !isPlaying;
   document.getElementById('playPauseBtn').textContent = isPlaying ? '⏸ Pause' : '▶ Play';
-  if (isPlaying) restartTimer();
-  else if (slideTimer) clearInterval(slideTimer);
+  if (isPlaying) restartTimer(); else if (slideTimer) clearInterval(slideTimer);
 }}
-
 function renderSecret(payload) {{
   document.getElementById('secMsg').textContent = payload.message || '';
   if (payload.song && payload.song.startsWith('http')) {{
-    const sb = document.getElementById('songBtn');
-    sb.href = payload.song;
-    sb.style.display = 'inline-block';
+    const sb = document.getElementById('songBtn'); sb.href = payload.song; sb.style.display = 'inline-block';
   }}
   const photos = (payload.photos || []).filter(Boolean);
   totalSlides = photos.length;
   if (totalSlides > 0) {{
-    const stage = document.getElementById('reelStage');
-    const slidesBox = document.getElementById('reelSlides');
-    const barsBox = document.getElementById('reelBars');
+    const stage = document.getElementById('reelStage'), slidesBox = document.getElementById('reelSlides'), barsBox = document.getElementById('reelBars');
     slidesBox.innerHTML = ''; barsBox.innerHTML = '';
     photos.forEach((src, i) => {{
-      const d = document.createElement('div');
-      d.className = 'reel-slide' + (i === 0 ? ' active' : '');
-      const img = document.createElement('img');
-      img.src = src; img.alt = 'Memory ' + (i + 1);
+      const d = document.createElement('div'); d.className = 'reel-slide' + (i === 0 ? ' active' : '');
+      const img = document.createElement('img'); img.src = src; img.alt = 'Memory ' + (i + 1);
       d.appendChild(img); slidesBox.appendChild(d);
-
-      const b = document.createElement('div');
-      b.className = 'reel-bar' + (i === 0 ? ' done' : '');
+      const b = document.createElement('div'); b.className = 'reel-bar' + (i === 0 ? ' done' : '');
       barsBox.appendChild(b);
     }});
-    stage.style.display = 'block';
-    restartTimer();
+    stage.style.display = 'block'; restartTimer();
   }}
 }}
-
-if (DATA.expires_ts && (Date.now() / 1000) > DATA.expires_ts) {{
-  document.getElementById('expiredOverlay').style.display = 'flex';
-}} else if (DATA.encrypted) {{
-  document.getElementById('pinOverlay').style.display = 'flex';
-}} else if (DATA.payload) {{
-  renderSecret(DATA.payload);
-}}
-
-function b64ToBuf(b64) {{
-  const bin = atob(b64);
-  const arr = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-  return arr;
-}}
-
+if (DATA.expires_ts && (Date.now() / 1000) > DATA.expires_ts) document.getElementById('expiredOverlay').style.display = 'flex';
+else if (DATA.encrypted) document.getElementById('pinOverlay').style.display = 'flex';
+else if (DATA.payload) renderSecret(DATA.payload);
+function b64ToBuf(b64) {{ const bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); return arr; }}
 async function unlockGift() {{
-  const pin = document.getElementById('pinInput').value.trim();
-  const errEl = document.getElementById('pinErr');
+  const pin = document.getElementById('pinInput').value.trim(), errEl = document.getElementById('pinErr');
   if (!pin) {{ errEl.textContent = 'Please enter PIN'; return; }}
   try {{
-    const baseKey = await window.crypto.subtle.importKey(
-      'raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']
-    );
-    const aesKey = await window.crypto.subtle.deriveKey(
-      {{ name: 'PBKDF2', salt: b64ToBuf(DATA.salt), iterations: 100000, hash: 'SHA-256' }},
-      baseKey, {{ name: 'AES-GCM', length: 256 }}, false, ['decrypt']
-    );
-    const plainBuf = await window.crypto.subtle.decrypt(
-      {{ name: 'AES-GCM', iv: b64ToBuf(DATA.iv) }}, aesKey, b64ToBuf(DATA.ct)
-    );
-    const payload = JSON.parse(new TextDecoder().decode(plainBuf));
-    renderSecret(payload);
-    document.getElementById('pinOverlay').style.display = 'none';
-    startMelody();
-  }} catch (e) {{
-    errEl.textContent = 'Incorrect PIN — try again!';
-  }}
+    const baseKey = await window.crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+    const aesKey = await window.crypto.subtle.deriveKey({{ name: 'PBKDF2', salt: b64ToBuf(DATA.salt), iterations: 100000, hash: 'SHA-256' }}, baseKey, {{ name: 'AES-GCM', length: 256 }}, false, ['decrypt']);
+    const plainBuf = await window.crypto.subtle.decrypt({{ name: 'AES-GCM', iv: b64ToBuf(DATA.iv) }}, aesKey, b64ToBuf(DATA.ct));
+    renderSecret(JSON.parse(new TextDecoder().decode(plainBuf)));
+    document.getElementById('pinOverlay').style.display = 'none'; startMelody();
+  }} catch (e) {{ errEl.textContent = 'Incorrect PIN — try again!'; }}
 }}
-
 function openEnvelope() {{
   const box = document.getElementById('envBox');
-  if (!box.classList.contains('open')) {{
-    box.classList.add('open');
-    document.getElementById('envHint').textContent = '✨ Special Message Unlocked ✨';
-    startMelody();
-  }}
+  if (!box.classList.contains('open')) {{ box.classList.add('open'); document.getElementById('envHint').textContent = '✨ Special Message Unlocked ✨'; startMelody(); }}
 }}
-
-// Built-in Soft Romantic Piano Loop (Zero Copyright)
-let audioCtx = null, melodyTimer = null, musicPlaying = false;
+let audioCtx = null, melodyTimer = null, musicPlaying = false, noteStep = 0;
 const MELODY = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.00, 698.46, 523.25, 659.25, 783.99, 1046.50];
-let noteStep = 0;
-
 function playNote(freq) {{
   if (!audioCtx) return;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = 'sine';
-  osc.frequency.value = freq;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = 'sine'; osc.frequency.value = freq;
   gain.gain.setValueAtTime(0.055, audioCtx.currentTime);
   gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 1.1);
-  osc.connect(gain); gain.connect(audioCtx.destination);
-  osc.start(); osc.stop(audioCtx.currentTime + 1.15);
+  osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 1.15);
 }}
-
 function startMelody() {{
   if (musicPlaying) return;
   try {{
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
-    musicPlaying = true;
-    document.getElementById('musicBtn').textContent = '🔊 Mute';
+    musicPlaying = true; document.getElementById('musicBtn').textContent = '🔊 Mute';
     playNote(MELODY[noteStep++ % MELODY.length]);
-    melodyTimer = setInterval(() => {{
-      if (musicPlaying) playNote(MELODY[noteStep++ % MELODY.length]);
-    }}, 520);
+    melodyTimer = setInterval(() => {{ if (musicPlaying) playNote(MELODY[noteStep++ % MELODY.length]); }}, 520);
   }} catch (e) {{}}
 }}
-
 function toggleMusic() {{
-  if (!musicPlaying) {{
-    startMelody();
-  }} else {{
-    musicPlaying = false;
-    if (melodyTimer) clearInterval(melodyTimer);
-    document.getElementById('musicBtn').textContent = '🎵 Music On';
-  }}
+  if (!musicPlaying) startMelody();
+  else {{ musicPlaying = false; if (melodyTimer) clearInterval(melodyTimer); document.getElementById('musicBtn').textContent = '🎵 Music On'; }}
 }}
-
 const c = document.getElementById('fw'), ctx = c.getContext('2d');
 let W, H, parts = [];
 function resize() {{ W = c.width = window.innerWidth; H = c.height = window.innerHeight; }}
 window.addEventListener('resize', resize); resize();
 function burst() {{
-  const x = Math.random() * W * 0.8 + W * 0.1;
-  const y = Math.random() * H * 0.45 + H * 0.08;
+  const x = Math.random() * W * 0.8 + W * 0.1, y = Math.random() * H * 0.45 + H * 0.08;
   const colors = ['#fbbf24', '#38bdf8', '#f472b6', '#a78bfa', '#34d399'];
   const col = colors[Math.floor(Math.random() * colors.length)];
   for (let i = 0; i < 34; i++) {{
-    const ang = (Math.PI * 2 * i) / 34;
-    const spd = Math.random() * 3.2 + 1.2;
+    const ang = (Math.PI * 2 * i) / 34, spd = Math.random() * 3.2 + 1.2;
     parts.push({{ x, y, vx: Math.cos(ang)*spd, vy: Math.sin(ang)*spd, a: 1, col }});
   }}
 }}
 setInterval(burst, 1300); burst();
 function loop() {{
-  ctx.fillStyle = 'rgba(7, 11, 20, 0.22)';
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(7, 11, 20, 0.22)'; ctx.fillRect(0, 0, W, H);
   parts.forEach((p, idx) => {{
     p.x += p.vx; p.y += p.vy; p.vy += 0.03; p.a -= 0.015;
-    ctx.globalAlpha = Math.max(0, p.a);
-    ctx.fillStyle = p.col;
+    ctx.globalAlpha = Math.max(0, p.a); ctx.fillStyle = p.col;
     ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2); ctx.fill();
     if (p.a <= 0) parts.splice(idx, 1);
   }});
-  ctx.globalAlpha = 1;
-  requestAnimationFrame(loop);
+  ctx.globalAlpha = 1; requestAnimationFrame(loop);
 }}
 loop();
 </script>
@@ -508,10 +395,8 @@ def make_luxury_qr_card(live_url, names, occasion, has_pin, out_png):
     W, H = 900, 1350
     card = Image.new("RGB", (W, H), "#0b1120")
     draw = ImageDraw.Draw(card)
-
     draw.rectangle([28, 28, W - 28, H - 28], outline="#fbbf24", width=5)
     draw.rectangle([44, 44, W - 44, H - 44], outline="#92400e", width=2)
-
     try:
         f_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44)
         f_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
@@ -564,20 +449,15 @@ def react_done(token, channel_id, msg_id):
 
 def send_card_to_discord(token, channel_id, reply_to_id, card_png, caption):
     url = f"https://discord.com/api/v10/channels/{channel_id}/messages"
-    payload = {
-        "content": caption,
-        "message_reference": {"message_id": reply_to_id},
-    }
+    payload = {"content": caption, "message_reference": {"message_id": reply_to_id}}
     with open(card_png, "rb") as fh:
-        r = requests.post(
+        requests.post(
             url,
             headers=discord_headers(token),
             data={"payload_json": json.dumps(payload)},
             files={"files[0]": (os.path.basename(card_png), fh, "image/png")},
             timeout=45,
         )
-    if r.status_code not in (200, 201):
-        print("Discord Bot reply warning:", r.status_code, r.text[:250])
 
 
 def main():
@@ -591,10 +471,7 @@ def main():
     cleanup_expired_gifts(now_ts)
 
     gh_repo = (os.getenv("GITHUB_REPOSITORY") or "").strip()
-    if "/" in gh_repo:
-        owner, repo = gh_repo.split("/", 1)
-    else:
-        owner, repo = "tiktokAgent", "auto_empires"
+    owner, repo = gh_repo.split("/", 1) if "/" in gh_repo else ("tiktokAgent", "auto_empires")
 
     r = requests.get(
         f"https://discord.com/api/v10/channels/{channel_id}/messages?limit=20",
@@ -602,7 +479,7 @@ def main():
         timeout=25,
     )
     if r.status_code != 200:
-        raise RuntimeError(f"Discord messages read error {r.status_code}: {r.text[:200]}")
+        raise RuntimeError(f"Discord read error {r.status_code}: {r.text[:200]}")
 
     messages = list(reversed(r.json()))
     processed = load_processed()
@@ -618,7 +495,6 @@ def main():
 
         content = (msg.get("content") or "").strip()
         attachments = msg.get("attachments") or []
-
         if not content and not attachments:
             processed.append(mid)
             continue
