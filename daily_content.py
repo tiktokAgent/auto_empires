@@ -135,43 +135,46 @@ def ask_ai_json(prompt):
 def build_islamic_package(past_topics):
     avoid = ", ".join(past_topics[-25:]) if past_topics else "None yet"
     prompt = f"""
-You are an elite viral short-form director for the TikTok/Reels brand 'NOOR-e-Eman'.
-180-DEGREE NICHE RULE: NO cartoons, NO kids animations, NO human faces.
-Create a 35-second faceless 'Cinematic Dark-Luxury Islamic Psychology & Hidden History' video package engineered for maximum 3-second retention, saves, and shares among adult global audiences (USA/UK/global).
+You are an elite viral documentary & storytelling director for the TikTok/Reels channel 'NOOR-e-Eman'.
+UNIVERSAL FAMILY APPEAL RULE: The story MUST captivate BOTH kids (ages 8-14) AND adults (ages 18-65) simultaneously—like an IMAX National Geographic + epic historical parable.
+NO baby cartoons, NO toddler characters, and NEVER depict Prophets or Sahaba faces (use nature, wildlife, cosmic/ocean wonders, ancient caravans, distant silhouettes, or symbolic objects instead).
 
-RETENTION & VIRALITY RULES:
-1. 0.0-2.0s Payoff-First Hook: Open immediately with an intense psychological pain point (e.g., 3 AM overthinking, silent heartbreak, feeling behind in life) or a mind-blowing forgotten Islamic Golden Age / Quranic truth. Never start with generic greetings.
-2. Silent-Scroll Hook Text: Bold 6-8 word overlay for frame 1 so muted viewers stop instantly.
+Pick ONE high-retention angle from these 4 all-age categories:
+1. True Animal & Prophet Miracles (e.g., Cave Thawr spider & dove, Sulaiman's Hoopoe, Yunus & the giant whale, Ashab al-Kahf's loyal dog).
+2. Quran & Science / Cosmic Wonders (e.g., two oceans meeting without mixing, communication of ants, iron sent down from space, mountains as pegs).
+3. Gripping True Islamic History & Justice Twists (e.g., a Caliph judged in his own court, Saladin returning a lost child, Uthman's eternal well).
+4. Amazing Sunnah Habits & Human Psychology (e.g., what happens inside your brain during anger or gratitude).
+
+RETENTION & PROMPT ARCHITECTURE:
+1. 0.0-2.0s Impossible Action/Wonder Hook: Start mid-action or with a jaw-dropping fact (never start with "Assalam o Alaikum").
+2. Silent-Scroll Hook Text: Bold 6-8 word on-screen hook for frame 1.
 3. Seamless Loop: The final sentence must flow grammatically and emotionally straight back into sentence 1.
-4. ULTRA-DETAILED IMAGE PROMPTS (45-65 words EACH): Every image_prompt MUST describe:
-   - Exact foreground textures (e.g., hand-carved cedarwood, wet marble courtyard, antique brass astrolabe, gold-embossed calligraphy pages)
-   - Midground & deep atmospheric background
-   - Lighting (volumetric god-rays, warm flickering oil-lantern amber vs. deep emerald midnight shadows, floating golden dust motes)
-   - Camera specs (shot on 35mm anamorphic lens, f/1.4 shallow depth of field, 8K ultra-photorealistic architectural photography, vertical 9:16, no humans, no faces, no text, no watermark).
-5. DEDICATED MOTION PROMPTS (25-40 words EACH): Every motion_prompt MUST give smooth, distortion-free instructions for Image-to-Video AI (Google Flow / Kling / Veo / LTX) combining slow cinematic camera movement (dolly push-in, gentle crane rise, slow pan) + natural environmental physics (drifting golden dust motes, flickering lantern flame, rain ripples, shifting light beams, 24fps smooth film motion).
+4. ULTRA-DETAILED IMAGE PROMPTS (45-65 words EACH): Describe exact foreground subject/textures, midground action, epic background, volumetric lighting, 35mm anamorphic lens, f/1.8 shallow depth of field, 8K ultra-photorealistic IMAX film still, vertical 9:16, no Prophet/Sahaba faces, no text, no watermark.
+5. DEDICATED MOTION PROMPTS (25-40 words EACH): Smooth camera motion (slow push-in, sweeping aerial pan, tracking shot) + natural wildlife/environmental physics (rippling water, drifting desert dust, glowing embers, wind in trees, 24fps cinematic motion, no distortion).
 
 Avoid repeating these past topics: {avoid}
 
 Return strict JSON:
 {{
-  "topic_title": "Short unique title",
+  "category": "Wildlife Miracle / Quran & Science / History Twist / Sunnah Science",
+  "topic_title": "Catchy all-age title",
   "silent_scroll_hook": "Bold on-screen text for 0-2s",
-  "voiceover_script": "Full 35-second deep English narration (approx 75-85 words) engineered to loop seamlessly into sentence 1",
-  "voice_settings": "Edge-TTS: en-US-AndrewMultilingualNeural | Rate: -6% | Pitch: -3Hz",
-  "asmr_sfx_cues": "Exact sound effects timeline (e.g. 0s: deep sub-bass drop + rain on stone, 12s: parchment page turn...)",
+  "voiceover_script": "Full 35-second gripping English narration (approx 75-85 words) accessible to kids yet profound for adults, looping seamlessly into sentence 1",
+  "voice_settings": "Edge-TTS: en-US-AndrewMultilingualNeural | Rate: -4% | Pitch: -2Hz",
+  "asmr_sfx_cues": "Exact sound effects timeline (ocean waves, desert wind, heartbeat, cinematic swell)",
   "scenes": [
     {{
       "sec": "0-7s",
-      "image_prompt": "45-65 word ultra-detailed 8K photorealistic prompt, vertical 9:16, no faces, no text, no watermark",
-      "motion_prompt": "25-40 word smooth camera + environmental motion prompt for AI video generator",
-      "capcut_edit": "1-line CapCut transition/speed/SFX tip"
+      "image_prompt": "45-65 word ultra-detailed 8K photorealistic IMAX film still prompt, vertical 9:16, no text, no watermark",
+      "motion_prompt": "25-40 word smooth camera + natural environmental/wildlife motion prompt",
+      "capcut_edit": "1-line CapCut transition/SFX tip"
     }},
     {{"sec": "7-14s", "image_prompt": "...", "motion_prompt": "...", "capcut_edit": "..."}},
     {{"sec": "14-21s", "image_prompt": "...", "motion_prompt": "...", "capcut_edit": "..."}},
     {{"sec": "21-28s", "image_prompt": "...", "motion_prompt": "...", "capcut_edit": "..."}},
     {{"sec": "28-35s", "image_prompt": "...", "motion_prompt": "...", "capcut_edit": "..."}}
   ],
-  "caption_and_hashtags": "High-engagement English caption with question CTA + 6 targeted hashtags"
+  "caption_and_hashtags": "Family-friendly high-engagement English caption with question CTA + 6 hashtags"
 }}
 """
     return ask_ai_json(prompt)
@@ -187,11 +190,8 @@ RETENTION & VIRALITY RULES:
 1. 0.0-2.5s Impossible Mystery Hook: Open directly with a chilling contradiction or mysterious physical clue (never slow buildup).
 2. Silent-Scroll Hook Text: 6-9 punchy words on frame 1.
 3. Escalation & Jaw-Dropping Twist (36-45s): Build tension with concrete physical clues and end with a shocking plot twist that loops directly back into sentence 1.
-4. ULTRA-DETAILED IMAGE PROMPTS (45-65 words EACH): Every image_prompt MUST include:
-   - Specific subject/object close-up or atmospheric noir scene (rain-slicked 1990s train platform, brass key on wet oak desk, foggy alley streetlamp, shadowy silhouette in trench coat from behind)
-   - Rich surface textures (water droplets, film grain, rusted iron, glowing neon/amber reflections)
-   - Moody chiaroscuro lighting, volumetric fog, anamorphic lens flare, 35mm Kodak Vision3 film still, 8K ultra-photorealistic, vertical 9:16, no text, no watermark.
-5. DEDICATED MOTION PROMPTS (25-40 words EACH): Every motion_prompt MUST describe smooth camera movement (slow tense push-in, subtle handheld tracking, slow tilt) + realistic atmospheric motion (falling rain streaks, swirling mist, flickering neon/lamp light, rising steam, 24fps cinematic film motion, no distortion).
+4. ULTRA-DETAILED IMAGE PROMPTS (45-65 words EACH): Specific subject/object close-up or atmospheric noir scene, rich surface textures (water droplets, film grain, rusted iron, glowing neon/amber reflections), moody chiaroscuro lighting, volumetric fog, anamorphic lens flare, 35mm Kodak Vision3 film still, 8K ultra-photorealistic, vertical 9:16, no text, no watermark.
+5. DEDICATED MOTION PROMPTS (25-40 words EACH): Smooth camera movement (slow tense push-in, subtle handheld tracking, slow tilt) + realistic atmospheric motion (falling rain streaks, swirling mist, flickering neon/lamp light, rising steam, 24fps cinematic film motion, no distortion).
 
 Avoid repeating these past episode titles: {avoid}
 
@@ -223,13 +223,13 @@ Return strict JSON:
 
 def format_islamic_msg(now_str, pkg):
     lines = [
-        f"🕌 **CHANNEL 1: NOOR-e-Eman (180° Dark-Luxury Islamic) — {now_str}**",
-        f"📌 **Topic:** `{pkg.get('topic_title', '')}`",
+        f"🕌 **CHANNEL 1: NOOR-e-Eman (All-Age Epic Islamic & Wonders) — {now_str}**",
+        f"🏷️ **Category:** `{pkg.get('category', '')}` | 📌 **Topic:** `{pkg.get('topic_title', '')}`",
         f"🪝 **0-2s On-Screen Hook:** `{pkg.get('silent_scroll_hook', '')}`",
         f"🎙️ **Voice:** `{pkg.get('voice_settings', '')}`",
-        f"🔊 **ASMR SFX:** {pkg.get('asmr_sfx_cues', '')}",
-        f"\n📜 **Voiceover Script (Seamless Loop):**\n> {pkg.get('voiceover_script', '')}\n",
-        "🎨 **5 Ultra-Detailed Scenes (Image Prompt + Motion Prompt):**",
+        f"🔊 **SFX & Atmosphere:** {pkg.get('asmr_sfx_cues', '')}",
+        f"\n📜 **Voiceover Script (Kids + Adults Seamless Loop):**\n> {pkg.get('voiceover_script', '')}\n",
+        "🎨 **5 Ultra-Detailed IMAX Scenes (Image Prompt + Motion Prompt):**",
     ]
     for idx, sc in enumerate(pkg.get("scenes") or [], 1):
         lines.append(
@@ -280,7 +280,7 @@ def main():
     post_discord(format_islamic_msg(now_str, islamic_pkg))
     time.sleep(1.5)
     post_discord(format_mystery_msg(now_str, mystery_pkg))
-    print("Both daily content packages with detailed image & motion prompts sent successfully.")
+    print("Both daily content packages sent successfully.")
 
 
 if __name__ == "__main__":
