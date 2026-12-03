@@ -5,7 +5,20 @@
     "expired": 0,
     "net_r": 3.19
   },
-  "open_trades": [],
+  "open_trades": [
+    {
+      "id": "2026-12-03_2014",
+      "time_pkt": "Thu 03 Dec 2026 \u2014 08:14 PM PKT",
+      "ts": 1796310878,
+      "pair": "SILVER",
+      "action": "BUY",
+      "entry": 46.38,
+      "sl": 45.5,
+      "tp": 48.15,
+      "rr": 2.01,
+      "be_alerted": false
+    }
+  ],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
