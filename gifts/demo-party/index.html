@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="robots" content="noindex, nofollow, noarchive" />
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+<title>1 Million Milestone, Team Alpha</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;500;600;700&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: 'Poppins', system-ui, sans-serif;
+    background: linear-gradient(180deg, #17203a 0%, #0f172a 55%, #070b14 100%);
+    color: #f8fafc; min-height: 100vh; overflow-x: hidden; text-align: center;
+  }
+  canvas#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  .topbar {
+    position: fixed; top: 12px; left: 14px; right: 14px; z-index: 30;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+  }
+  .pill-btn {
+    pointer-events: auto; background: rgba(255,255,255,0.92); color: #111827;
+    border: 1px solid rgba(0,0,0,0.12); border-radius: 999px; padding: 7px 14px;
+    font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.15);
+  }
+  .screen {
+    display: none; position: relative; z-index: 5; max-width: 440px; min-height: 100vh;
+    margin: 0 auto; padding: 66px 20px 36px; flex-direction: column; align-items: center; justify-content: center;
+    animation: fadeUp 0.55s ease;
+  }
+  .screen.active { display: flex; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+  .script-title {
+    font-family: 'Playfair Display', Georgia, serif; font-style: italic;
+    color: #fbbf24; font-size: 2.05rem; line-height: 1.25; margin-bottom: 12px;
+  }
+  .sub-text { opacity: 0.88; font-size: 0.95rem; margin-bottom: 18px; }
+  .cta-btn {
+    background: #38bdf8; color: #fff; border: none;
+    border-radius: 999px; padding: 13px 32px; font-size: 1rem; font-weight: 600;
+    cursor: pointer; box-shadow: 0 10px 24px rgba(0,0,0,0.28); margin-top: 14px;
+  }
+  #lockScreen {
+    position: fixed; inset: 0; z-index: 60;
+    background: radial-gradient(circle at top, #1e3a8a 0%, #070b14 85%);
+    color: #fff; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 24px;
+  }
+  .padlock-icon { font-size: 56px; margin-bottom: 8px; }
+  .pin-boxes { display: flex; gap: 10px; margin: 16px 0 8px; }
+  .pin-box {
+    width: 46px; height: 52px; border-radius: 12px; background: rgba(255,255,255,0.12);
+    border: 2px solid #38bdf8; display: flex; align-items: center; justify-content: center;
+    font-size: 1.5rem; font-weight: 700; color: #fff;
+  }
+  .keypad { display: grid; grid-template-columns: repeat(3, 68px); gap: 12px; margin-top: 18px; }
+  .key-btn {
+    height: 58px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.35);
+    background: rgba(255,255,255,0.1); color: #fff; font-size: 1.35rem; font-weight: 600; cursor: pointer;
+  }
+  .key-btn:active { background: #38bdf8; }
+  .balloon-grid { display: grid; grid-template-columns: repeat(2, 130px); gap: 22px; margin: 16px 0; }
+  .balloon-slot { height: 150px; display: flex; align-items: center; justify-content: center; position: relative; cursor: pointer; }
+  .balloon {
+    width: 92px; height: 112px; border-radius: 50% 50% 48% 48%; position: relative;
+    box-shadow: inset -10px -12px 20px rgba(0,0,0,0.15), 0 12px 22px rgba(0,0,0,0.2);
+    animation: floatB 2.6s ease-in-out infinite alternate; transition: transform 0.25s, opacity 0.25s;
+  }
+  @keyframes floatB { from { transform: translateY(0); } to { transform: translateY(-10px); } }
+  .balloon-word {
+    font-family: 'Playfair Display', serif; font-style: italic; font-size: 1.55rem; font-weight: 700;
+    color: #fbbf24; opacity: 0; transform: scale(0.6); transition: all 0.35s ease;
+  }
+  .balloon-slot.popped .balloon { transform: scale(1.4); opacity: 0; pointer-events: none; }
+  .balloon-slot.popped .balloon-word { opacity: 1; transform: scale(1); position: absolute; }
+  .cake-wrap { position: relative; width: 210px; height: 190px; margin: 14px auto; cursor: pointer; }
+  .candle {
+    width: 14px; height: 54px; background: repeating-linear-gradient(45deg, #fff, #fff 6px, #f43f5e 6px, #f43f5e 12px);
+    border-radius: 6px; margin: 0 auto; position: relative; top: 34px;
+  }
+  .flame {
+    width: 20px; height: 30px; background: radial-gradient(circle at bottom, #fef08a, #f97316 65%, #ef4444);
+    border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; position: absolute; top: -32px; left: -3px;
+    box-shadow: 0 0 22px #fbbf24; animation: flicker 0.25s infinite alternate;
+  }
+  @keyframes flicker { from { transform: scale(1) rotate(-2deg); } to { transform: scale(1.08) rotate(2deg); } }
+  .cake-body {
+    width: 190px; height: 84px; background: linear-gradient(180deg, #fff1f2 0%, #fda4af 35%, #fb7185 100%);
+    border-radius: 18px 18px 12px 12px; margin: 34px auto 0; box-shadow: 0 14px 28px rgba(0,0,0,0.22);
+    border-top: 14px solid #ffffff;
+  }
+  .bouquet-stage { position: relative; width: 100%; max-width: 380px; min-height: 330px; margin: 8px auto; display: flex; align-items: center; justify-content: center; }
+  .bouquet-center { font-size: 120px; z-index: 2; }
+  .love-tag {
+    position: absolute; background: rgba(255,255,255,0.94); color: #111827;
+    padding: 7px 12px; border-radius: 14px; font-size: 11.5px; font-weight: 600;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.18); max-width: 145px; z-index: 3;
+  }
+  .polaroid {
+    width: 100%; max-width: 330px; background: #fff; padding: 14px 14px 22px; border-radius: 16px;
+    box-shadow: 0 18px 38px rgba(0,0,0,0.28); margin: 10px auto; touch-action: pan-y;
+  }
+  .polaroid img, .polaroid video { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: #000; }
+  .polaroid-cap { font-family: 'Playfair Display', serif; font-style: italic; font-size: 1.2rem; color: #111827; margin-top: 12px; }
+  .nav-row { display: flex; gap: 12px; justify-content: center; margin-top: 12px; }
+  .env-card {
+    width: 280px; height: 185px; background: linear-gradient(145deg, #fff, #f3f4f6);
+    border: 2.5px solid #38bdf8; border-radius: 16px; cursor: pointer;
+    box-shadow: 0 16px 34px rgba(0,0,0,0.25); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; margin: 16px auto; color: #111827;
+  }
+  .letter-sheet {
+    display: none; width: 100%; background: #fffdf9; border: 1.5px solid #38bdf8; border-radius: 18px;
+    padding: 22px 18px; text-align: left; box-shadow: 0 16px 36px rgba(0,0,0,0.25);
+    font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 1.05rem;
+    line-height: 1.8; color: #1f2937; min-height: 240px;
+  }
+  .letter-sheet.open { display: block; }
+  .gift-box { font-size: 110px; cursor: pointer; user-select: none; margin: 14px 0; }
+  .tap-badge {
+    display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+    border-radius: 50%; background: #38bdf8; color: #fff; font-weight: 700;
+  }
+  .final-card {
+    display: none; background: rgba(255,255,255,0.95); color: #111827; border-radius: 22px; padding: 24px 18px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.3); border: 2px solid #38bdf8; width: 100%;
+  }
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+<audio id="customAudio" loop preload="auto"></audio>
+
+<div class="topbar">
+  <button class="pill-btn" id="backBtn" onclick="prevStep()" style="visibility:hidden;">← Back</button>
+  <span class="pill-btn" id="stepCounter" style="display:none;">0/4</span>
+  <button class="pill-btn" id="musicBtn" onclick="toggleMusic()">🎵 Music</button>
+</div>
+
+<div id="expiredScreen" class="screen">
+  <div class="script-title">This Keepsake Has Expired</div>
+  <p class="sub-text">For privacy, temporary gift pages automatically close after 3650 days.</p>
+</div>
+
+<div id="lockScreen">
+  <div class="padlock-icon">🔒✨</div>
+  <div style="letter-spacing:2px;font-size:12px;opacity:0.85;font-weight:600;">ENTER PASSCODE</div>
+  <div class="pin-boxes" id="pinBoxes"></div>
+  <p id="lockSub" style="opacity:0.85;font-size:0.85rem;">End-to-End AES-256 Encrypted Keepsake</p>
+  <p id="pinErr" style="color:#fda4af;font-size:0.85rem;min-height:20px;margin-top:4px;"></p>
+  <div class="keypad">
+    <button class="key-btn" onclick="pressDigit('1')">1</button>
+    <button class="key-btn" onclick="pressDigit('2')">2</button>
+    <button class="key-btn" onclick="pressDigit('3')">3</button>
+    <button class="key-btn" onclick="pressDigit('4')">4</button>
+    <button class="key-btn" onclick="pressDigit('5')">5</button>
+    <button class="key-btn" onclick="pressDigit('6')">6</button>
+    <button class="key-btn" onclick="pressDigit('7')">7</button>
+    <button class="key-btn" onclick="pressDigit('8')">8</button>
+    <button class="key-btn" onclick="pressDigit('9')">9</button>
+    <button class="key-btn" onclick="clearPin()" style="font-size:0.95rem;">Clear</button>
+    <button class="key-btn" onclick="pressDigit('0')">0</button>
+    <button class="key-btn" onclick="delDigit()">⌫</button>
+  </div>
+</div>
+
+<div id="step1" class="screen">
+  <div class="script-title" id="welcomeTitle"></div>
+  <div style="font-size:105px;margin:10px 0;">🏆🎂✨</div>
+  <p class="sub-text" style="font-weight:600;margin-top:8px;">Are you excited for what's next?</p>
+  <button class="cta-btn" onclick="goStep(2)">Yes ✨</button>
+</div>
+
+<div id="step2" class="screen">
+  <div class="script-title">Pop all 4 balloons</div>
+  <div class="balloon-grid">
+    <div class="balloon-slot" onclick="popBalloon(this)">
+      <div class="balloon" style="background:linear-gradient(135deg,#93c5fd,#3b82f6);"></div>
+      <span class="balloon-word">You</span>
+    </div>
+    <div class="balloon-slot" onclick="popBalloon(this)">
+      <div class="balloon" style="background:linear-gradient(135deg,#f9a8d4,#ec4899);"></div>
+      <span class="balloon-word">Did</span>
+    </div>
+    <div class="balloon-slot" onclick="popBalloon(this)">
+      <div class="balloon" style="background:linear-gradient(135deg,#6ee7b7,#10b981);"></div>
+      <span class="balloon-word">It</span>
+    </div>
+    <div class="balloon-slot" onclick="popBalloon(this)">
+      <div class="balloon" style="background:linear-gradient(135deg,#fde68a,#f59e0b);"></div>
+      <span class="balloon-word">Legend!</span>
+    </div>
+  </div>
+  <button class="cta-btn" id="balloonNext" style="display:none;" onclick="goStep(3)">Continue →</button>
+</div>
+
+<div id="step3" class="screen">
+  <div class="script-title" id="candleTitle"></div>
+  <div class="cake-wrap" onclick="blowOutCandle()">
+    <div class="candle"><div class="flame" id="candleFlame"></div></div>
+    <div class="cake-body"></div>
+  </div>
+  <p class="sub-text" id="wishText" style="font-style:italic;font-weight:600;min-height:24px;"></p>
+  <button class="cta-btn" id="micBtn" onclick="startMicBlow()">💨 Blow into the mic</button>
+  <button class="cta-btn" id="candleNext" style="display:none;" onclick="goStep(4)">Continue →</button>
+</div>
+
+<div id="step4" class="screen">
+  <div class="script-title">Special Wishes For You</div>
+  <div class="bouquet-stage">
+    <div class="love-tag" style="top:14px;left:4px;">Unstoppable Rise 🚀</div>
+    <div class="love-tag" style="top:14px;right:4px;">Milestone Unlocked 🔥</div>
+    <div class="love-tag" style="top:135px;left:0px;">Proud of You ⭐</div>
+    <div class="love-tag" style="top:135px;right:0px;" id="bouquetOccTag"></div>
+    <div class="bouquet-center">🏆</div>
+    <div class="love-tag" style="bottom:16px;left:8px;">Big Wins Ahead 🥂</div>
+    <div class="love-tag" style="bottom:16px;right:8px;">Celebrate Today 🎉</div>
+  </div>
+  <button class="cta-btn" onclick="goStep(5)">Continue →</button>
+</div>
+
+<div id="step5" class="screen">
+  <div class="script-title">Captured Memories</div>
+  <p class="sub-text" style="margin-bottom:6px;">(Swipe left or right)</p>
+  <div class="polaroid" id="polaroidCard">
+    <img id="slideImg" alt="Memory" />
+    <video id="slideVid" controls playsinline style="display:none;"></video>
+    <div class="polaroid-cap" id="slideCap"></div>
+  </div>
+  <div class="nav-row">
+    <button class="pill-btn" onclick="moveSlide(-1)">◀ Prev</button>
+    <span class="pill-btn" id="slideIdxLabel">1 / 1</span>
+    <button class="pill-btn" onclick="moveSlide(1)">Next ▶</button>
+  </div>
+  <button class="cta-btn" onclick="goStep(6)">Open Secret Message →</button>
+</div>
+
+<div id="step6" class="screen">
+  <div class="script-title">A Private Message</div>
+  <div class="env-card" id="envTrigger" onclick="openLetter()">
+    <div style="font-size:64px;">💌</div>
+    <p style="font-weight:600;margin-top:8px;">Tap to Open Envelope</p>
+  </div>
+  <div class="letter-sheet" id="letterSheet">
+    <div id="typedMessage" style="white-space:pre-line;"></div>
+  </div>
+  <button class="cta-btn" id="letterNext" style="display:none;" onclick="goStep(7)">One last surprise →</button>
+</div>
+
+<div id="step7" class="screen">
+  <div id="giftPromptBox">
+    <div class="script-title">One Last Thing...</div>
+    <p class="sub-text">Tap the gift 3 times</p>
+    <div class="gift-box" onclick="tapGift()">🎁</div>
+    <div><span class="tap-badge" id="giftTapNum">0</span></div>
+  </div>
+  <div class="final-card" id="finalCard">
+    <div style="font-size:90px;margin-bottom:8px;">🎉✨🎁</div>
+    <div class="script-title" style="font-size:1.7rem;">Celebrating You!</div>
+    <p class="sub-text" id="finalWishLine" style="font-style:italic;color:#374151;"></p>
+    <a id="songLinkBtn" class="cta-btn" target="_blank" rel="noopener" style="display:none;text-decoration:none;margin-right:8px;">🎵 Open Song Link</a>
+    <button class="cta-btn" onclick="replayAll()">↻ Replay</button>
+  </div>
+</div>
+
+<script>
+const DATA = {"names": "Team Alpha", "occasion": "1 Million Milestone", "expires_ts": 2111769886, "v": 1796409886, "encrypted": false, "media_encrypted": false, "pin_len": 4, "payload": {"message": "Huge congratulations on smashing this incredible milestone! Onward and upward!", "photos": ["demo1.jpg", "demo2.jpg"], "captions": ["Unstoppable Journey", "Victory Celebration"], "song": "", "audio_file": "", "audio_mime": "audio/mpeg", "video_file": "", "video_mime": "video/mp4"}};
+let PAYLOAD = { message: '', photos: [], captions: [], song: '', audio_file: '', audio_mime: 'audio/mpeg', video_file: '', video_mime: 'video/mp4' };
+let SLIDES = [];
+let DECRYPTED_AUDIO_URL = '';
+let curStep = 1, poppedCount = 0, slideIdx = 0, giftTaps = 0, enteredPin = '';
+
+document.getElementById('welcomeTitle').textContent = DATA.occasion + ', ' + DATA.names;
+document.getElementById('candleTitle').textContent = 'Make a wish, ' + DATA.names;
+document.getElementById('bouquetOccTag').textContent = DATA.occasion + ' ' + DATA.names;
+document.getElementById('finalWishLine').textContent = 'Once again, ' + DATA.occasion + ' ' + DATA.names + '!';
+
+const pinBoxesEl = document.getElementById('pinBoxes');
+const pinLen = DATA.pin_len || 4;
+for (let i = 0; i < pinLen; i++) {
+  const b = document.createElement('div');
+  b.className = 'pin-box';
+  b.id = 'pbox_' + i;
+  pinBoxesEl.appendChild(b);
+}
+
+function updatePinUI() {
+  for (let i = 0; i < pinLen; i++) document.getElementById('pbox_' + i).textContent = enteredPin[i] ? '•' : '';
+}
+function pressDigit(d) {
+  if (enteredPin.length >= pinLen) return;
+  enteredPin += d; updatePinUI();
+  if (enteredPin.length === pinLen) verifyPin();
+}
+function delDigit() { enteredPin = enteredPin.slice(0, -1); updatePinUI(); }
+function clearPin() { enteredPin = ''; updatePinUI(); document.getElementById('pinErr').textContent = ''; }
+
+function b64ToBuf(b64) {
+  const bin = atob(b64), arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+
+async function decryptEncAsset(encFile, mimeType, aesKey) {
+  const resp = await fetch(encFile + '?v=' + (DATA.v || '1'));
+  if (!resp.ok) throw new Error('Asset fetch error');
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  const iv = buf.slice(0, 12);
+  const ct = buf.slice(12);
+  const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, ct);
+  return URL.createObjectURL(new Blob([plainBuf], { type: mimeType }));
+}
+
+async function verifyPin() {
+  const errEl = document.getElementById('pinErr');
+  const subEl = document.getElementById('lockSub');
+  try {
+    const baseKey = await window.crypto.subtle.importKey('raw', new TextEncoder().encode(enteredPin), 'PBKDF2', false, ['deriveKey']);
+    const aesKey = await window.crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: b64ToBuf(DATA.salt), iterations: 100000, hash: 'SHA-256' },
+      baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+    );
+    const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(DATA.iv) }, aesKey, b64ToBuf(DATA.ct));
+    PAYLOAD = JSON.parse(new TextDecoder().decode(plainBuf));
+
+    subEl.textContent = '🔓 Decrypting private photos, video & audio...';
+    const rawPhotos = PAYLOAD.photos || [];
+    const caps = PAYLOAD.captions || [];
+    const photoUrls = await Promise.all(
+      rawPhotos.map(f => DATA.media_encrypted ? decryptEncAsset(f, 'image/jpeg', aesKey) : Promise.resolve(f + '?v=' + (DATA.v || '1')))
+    );
+    SLIDES = photoUrls.map((u, idx) => ({ type: 'img', url: u, cap: caps[idx] || DATA.occasion }));
+
+    if (PAYLOAD.video_file) {
+      const vUrl = DATA.media_encrypted
+        ? await decryptEncAsset(PAYLOAD.video_file, PAYLOAD.video_mime || 'video/mp4', aesKey)
+        : (PAYLOAD.video_file + '?v=' + (DATA.v || '1'));
+      SLIDES.push({ type: 'vid', url: vUrl, cap: caps[photoUrls.length] || (DATA.occasion + ' Video') });
+    }
+
+    if (PAYLOAD.audio_file) {
+      DECRYPTED_AUDIO_URL = DATA.media_encrypted
+        ? await decryptEncAsset(PAYLOAD.audio_file, PAYLOAD.audio_mime || 'audio/mpeg', aesKey)
+        : (PAYLOAD.audio_file + '?v=' + (DATA.v || '1'));
+    }
+
+    document.getElementById('lockScreen').style.display = 'none';
+    initUnlocked();
+  } catch (e) {
+    subEl.textContent = 'End-to-End AES-256 Encrypted Keepsake';
+    errEl.textContent = 'Wrong Passcode — Try Again';
+    setTimeout(clearPin, 650);
+  }
+}
+
+function initUnlocked() {
+  if (DECRYPTED_AUDIO_URL) {
+    const ca = document.getElementById('customAudio');
+    ca.src = DECRYPTED_AUDIO_URL;
+  }
+  if (PAYLOAD.song && PAYLOAD.song.startsWith('http')) {
+    const sb = document.getElementById('songLinkBtn');
+    sb.href = PAYLOAD.song;
+    sb.style.display = 'inline-block';
+  }
+  goStep(1);
+  startMelody();
+}
+
+if (DATA.expires_ts && (Date.now() / 1000) > DATA.expires_ts) document.getElementById('expiredScreen').classList.add('active');
+else if (DATA.encrypted) document.getElementById('lockScreen').style.display = 'flex';
+else {
+  PAYLOAD = DATA.payload || PAYLOAD;
+  const caps = PAYLOAD.captions || [];
+  SLIDES = (PAYLOAD.photos || []).map((f, idx) => ({ type: 'img', url: f + '?v=' + (DATA.v || '1'), cap: caps[idx] || DATA.occasion }));
+  if (PAYLOAD.video_file) SLIDES.push({ type: 'vid', url: PAYLOAD.video_file + '?v=' + (DATA.v || '1'), cap: caps[SLIDES.length] || (DATA.occasion + ' Video') });
+  if (PAYLOAD.audio_file) DECRYPTED_AUDIO_URL = PAYLOAD.audio_file + '?v=' + (DATA.v || '1');
+  initUnlocked();
+}
+
+function goStep(n) {
+  const vidEl = document.getElementById('slideVid');
+  if (vidEl && !vidEl.paused) vidEl.pause();
+  if (n === 5 && !SLIDES.length) n = 6;
+  curStep = n;
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('step' + n).classList.add('active');
+  document.getElementById('backBtn').style.visibility = n > 1 ? 'visible' : 'hidden';
+  const sc = document.getElementById('stepCounter');
+  if (n === 2) { sc.style.display = 'inline-block'; sc.textContent = poppedCount + '/4 Popped'; }
+  else sc.style.display = 'none';
+  if (n === 5) renderSlide();
+  window.scrollTo(0, 0);
+}
+
+function prevStep() {
+  if (curStep <= 1) return;
+  let prev = curStep - 1;
+  if (prev === 5 && !SLIDES.length) prev = 4;
+  goStep(prev);
+}
+
+function popBalloon(el) {
+  if (el.classList.contains('popped')) return;
+  el.classList.add('popped');
+  poppedCount++;
+  document.getElementById('stepCounter').textContent = poppedCount + '/4 Popped';
+  burstConfetti(28);
+  if (poppedCount >= 4) document.getElementById('balloonNext').style.display = 'inline-block';
+}
+
+let candleOut = false;
+function blowOutCandle() {
+  if (candleOut) return;
+  candleOut = true;
+  document.getElementById('candleFlame').style.display = 'none';
+  document.getElementById('wishText').textContent = '✨ Close your eyes & make a wish ✨';
+  document.getElementById('micBtn').style.display = 'none';
+  document.getElementById('candleNext').style.display = 'inline-block';
+  burstConfetti(40);
+}
+
+async function startMicBlow() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    document.getElementById('micBtn').textContent = '🌬️ Blow now...';
+    const chk = setInterval(() => {
+      if (candleOut) { clearInterval(chk); stream.getTracks().forEach(t => t.stop()); return; }
+      analyser.getByteFrequencyData(data);
+      const avg = data.reduce((a, b) => a + b, 0) / data.length;
+      if (avg > 42) { clearInterval(chk); stream.getTracks().forEach(t => t.stop()); blowOutCandle(); }
+    }, 120);
+  } catch (e) { blowOutCandle(); }
+}
+
+function renderSlide() {
+  if (!SLIDES.length) return;
+  slideIdx = (slideIdx + SLIDES.length) % SLIDES.length;
+  const item = SLIDES[slideIdx];
+  const imgEl = document.getElementById('slideImg');
+  const vidEl = document.getElementById('slideVid');
+  if (item.type === 'vid') {
+    imgEl.style.display = 'none';
+    vidEl.style.display = 'block';
+    vidEl.src = item.url;
+  } else {
+    if (!vidEl.paused) vidEl.pause();
+    vidEl.style.display = 'none';
+    imgEl.style.display = 'block';
+    imgEl.src = item.url;
+  }
+  document.getElementById('slideCap').textContent = item.cap;
+  document.getElementById('slideIdxLabel').textContent = (slideIdx + 1) + ' / ' + SLIDES.length;
+}
+function moveSlide(dir) { slideIdx += dir; renderSlide(); }
+
+let touchX = 0;
+const pCard = document.getElementById('polaroidCard');
+pCard.addEventListener('touchstart', e => { touchX = e.changedTouches[0].screenX; });
+pCard.addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].screenX - touchX;
+  if (Math.abs(dx) > 35) moveSlide(dx < 0 ? 1 : -1);
+});
+
+let letterOpened = false;
+function openLetter() {
+  if (letterOpened) return;
+  letterOpened = true;
+  document.getElementById('envTrigger').style.display = 'none';
+  document.getElementById('letterSheet').classList.add('open');
+  const fullText = 'Dear ' + DATA.names + ',\n\n' + (PAYLOAD.message || '') + '\n\nWith warm wishes ✨';
+  const target = document.getElementById('typedMessage');
+  let i = 0;
+  const iv = setInterval(() => {
+    target.textContent += fullText.charAt(i);
+    i++;
+    if (i >= fullText.length) { clearInterval(iv); document.getElementById('letterNext').style.display = 'inline-block'; }
+  }, 24);
+}
+
+function tapGift() {
+  giftTaps++;
+  document.getElementById('giftTapNum').textContent = giftTaps;
+  if (giftTaps >= 3) {
+    document.getElementById('giftPromptBox').style.display = 'none';
+    document.getElementById('finalCard').style.display = 'block';
+    burstConfetti(80);
+  }
+}
+
+function replayAll() {
+  poppedCount = 0; candleOut = false; slideIdx = 0; giftTaps = 0; letterOpened = false;
+  document.querySelectorAll('.balloon-slot').forEach(b => b.classList.remove('popped'));
+  document.getElementById('balloonNext').style.display = 'none';
+  document.getElementById('candleFlame').style.display = 'block';
+  document.getElementById('wishText').textContent = '';
+  document.getElementById('micBtn').style.display = 'inline-block';
+  document.getElementById('micBtn').textContent = '💨 Blow into the mic';
+  document.getElementById('candleNext').style.display = 'none';
+  document.getElementById('envTrigger').style.display = 'flex';
+  document.getElementById('letterSheet').classList.remove('open');
+  document.getElementById('typedMessage').textContent = '';
+  document.getElementById('letterNext').style.display = 'none';
+  document.getElementById('giftPromptBox').style.display = 'block';
+  document.getElementById('giftTapNum').textContent = '0';
+  document.getElementById('finalCard').style.display = 'none';
+  goStep(1);
+}
+
+let audioCtx = null, melTimer = null, musicOn = false, stepN = 0;
+const NOTES = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.00, 698.46, 523.25, 659.25, 783.99, 1046.50];
+function playTone(f) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = 'sine'; o.frequency.value = f;
+  g.gain.setValueAtTime(0.05, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 1.1);
+  o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 1.15);
+}
+function startMelody() {
+  if (musicOn) return;
+  const ca = document.getElementById('customAudio');
+  if (DECRYPTED_AUDIO_URL && ca.src) {
+    ca.play().then(() => {
+      musicOn = true;
+      document.getElementById('musicBtn').textContent = '🔊 Mute';
+    }).catch(() => {});
+    return;
+  }
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    musicOn = true; document.getElementById('musicBtn').textContent = '🔊 Mute';
+    playTone(NOTES[stepN++ % NOTES.length]);
+    melTimer = setInterval(() => { if (musicOn) playTone(NOTES[stepN++ % NOTES.length]); }, 520);
+  } catch (e) {}
+}
+function toggleMusic() {
+  const ca = document.getElementById('customAudio');
+  if (!musicOn) startMelody();
+  else {
+    musicOn = false;
+    if (ca && !ca.paused) ca.pause();
+    if (melTimer) clearInterval(melTimer);
+    document.getElementById('musicBtn').textContent = '🎵 Music';
+  }
+}
+
+const cvs = document.getElementById('fx'), ctx = cvs.getContext('2d');
+let W, H, particles = [];
+function resize() { W = cvs.width = window.innerWidth; H = cvs.height = window.innerHeight; }
+window.addEventListener('resize', resize); resize();
+function burstConfetti(count) {
+  const cols = ['#ec4899', '#f43f5e', '#fbbf24', '#38bdf8', '#a855f7', '#10b981'];
+  for (let i = 0; i < count; i++) {
+    particles.push({ x: W * 0.5, y: H * 0.42, vx: (Math.random() - 0.5) * 9, vy: (Math.random() - 0.7) * 9, sz: Math.random() * 6 + 4, col: cols[i % cols.length], life: 1, type: 'conf' });
+  }
+}
+setInterval(() => {
+  particles.push({ x: Math.random() * W, y: H + 10, vx: (Math.random() - 0.5) * 0.8, vy: -(Math.random() * 1.4 + 0.7), sz: Math.random() * 10 + 10, col: 'rgba(251,191,36,0.22)', life: 1, type: 'spark' });
+}, 650);
+function anim() {
+  ctx.clearRect(0, 0, W, H);
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    if (p.type === 'conf') { p.vy += 0.18; p.life -= 0.016; ctx.fillStyle = p.col; ctx.globalAlpha = Math.max(0, p.life); ctx.fillRect(p.x, p.y, p.sz, p.sz * 0.6); }
+    else { ctx.fillStyle = p.col; ctx.globalAlpha = 1; ctx.font = p.sz + 'px serif'; ctx.fillText('✦', p.x, p.y); if (p.y < -20) p.life = 0; }
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(anim);
+}
+anim();
+</script>
+</body>
+</html>
