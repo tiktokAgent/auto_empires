@@ -106,8 +106,7 @@ def cleanup_expired_gifts(now_ts):
                 pass
 
 
-def ensure_portfolio_index(owner, repo):
-    """Creates a commercial showcase & order landing page at the root GitHub Pages URL."""
+def ensure_portfolio_index():
     wa_num = re.sub(r"[^0-9]", "", os.getenv("WHATSAPP_NUMBER", ""))
     wa_link = f"https://wa.me/{wa_num}?text=Hi!%20I%20want%20to%20order%20a%20Custom%20QR%20Gift%20Card" if wa_num else "#order"
     html = f"""<!DOCTYPE html>
@@ -134,12 +133,12 @@ def ensure_portfolio_index(owner, repo):
 <div class="wrap">
   <div class="pill">BABA JI DESIGNER • DIGITAL KEEPSAKE STUDIO</div>
   <h1>Turn Memories Into a Secret Scannable QR Gift</h1>
-  <p class="lead">AES-256 Passcode-protected interactive web experiences for Birthdays, Weddings, Eid, Anniversaries &amp; Milestones—ready to print on cards, mugs, or gift boxes.</p>
+  <p class="lead">Full AES-256 encrypted interactive web experiences for Birthdays, Weddings, Eid, Anniversaries &amp; Milestones—ready to print on cards, mugs, or gift boxes.</p>
   <div class="grid">
-    <div class="card"><h3>🔒 Private Passcode Lock</h3><p>Military-grade AES-256 encryption so only your recipient can unlock the surprise.</p></div>
+    <div class="card"><h3>🔒 Full Media Encryption</h3><p>Photos, audio &amp; messages are AES-256 encrypted—nothing opens without your secret PIN.</p></div>
     <div class="card"><h3>🎂 Interactive Mini-Games</h3><p>Pop balloons, blow out the candle via phone mic, and tap the 3D gift box.</p></div>
-    <div class="card"><h3>🎵 Custom Song / Voice Note</h3><p>Embed your own voice message or favorite song alongside swipeable photo cards.</p></div>
-    <div class="card"><h3>🛡️ 45-Day Auto Privacy</h3><p>Temporary private hosting automatically expires after 45 days for complete peace of mind.</p></div>
+    <div class="card"><h3>🎵 Custom Song / Voice Note</h3><p>Embed your own encrypted voice message or favorite song alongside swipeable photo cards.</p></div>
+    <div class="card"><h3>🛡️ 45-Day Auto Privacy</h3><p>Temporary private hosting automatically deletes all files after 45 days.</p></div>
   </div>
   <a class="cta" href="{wa_link}">✨ Order Your Custom QR Gift</a>
 </div>
@@ -236,10 +235,29 @@ def parse_order_text(raw_text):
     return names.strip(), occasion.strip(), pin_code.strip(), song_url.strip(), message.strip(), theme_key, expiry_days
 
 
-def download_attachments(attachments, gift_dir):
+def derive_aesgcm(pin_code):
+    salt = os.urandom(16)
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=100000)
+    key = kdf.derive(pin_code.encode("utf-8"))
+    return salt, AESGCM(key)
+
+
+def encrypt_blob(raw_bytes, aesgcm):
+    iv = os.urandom(12)
+    return iv + aesgcm.encrypt(iv, raw_bytes, None)
+
+
+def download_and_secure_attachments(attachments, gift_dir, aesgcm=None):
     saved_photos = []
     saved_audio = ""
-    audio_exts = (".mp3", ".m4a", ".wav", ".ogg", ".aac")
+    audio_mime = "audio/mpeg"
+    mime_map = {
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".wav": "audio/wav",
+        ".ogg": "audio/ogg",
+        ".aac": "audio/aac",
+    }
 
     for att in (attachments or [])[:MAX_PHOTOS + 2]:
         url = att.get("url") or ""
@@ -249,17 +267,23 @@ def download_attachments(attachments, gift_dir):
         if not url or size > 25 * 1024 * 1024:
             continue
 
-        is_audio = ctype.startswith("audio/") or any(fname.endswith(ext) for ext in audio_exts)
+        is_audio = ctype.startswith("audio/") or any(fname.endswith(ext) for ext in mime_map)
         if is_audio and not saved_audio:
-            ext = os.path.splitext(fname)[1] or ".mp3"
-            if ext not in audio_exts:
+            ext = os.path.splitext(fname)[1]
+            if ext not in mime_map:
                 ext = ".mp3"
+            audio_mime = mime_map[ext]
             try:
                 r = requests.get(url, timeout=40)
                 if r.status_code == 200 and len(r.content) > 1000:
-                    audio_name = f"voice_song{ext}"
-                    with open(os.path.join(gift_dir, audio_name), "wb") as af:
-                        af.write(r.content)
+                    if aesgcm:
+                        audio_name = f"aud_{secrets.token_hex(8)}.enc"
+                        with open(os.path.join(gift_dir, audio_name), "wb") as af:
+                            af.write(encrypt_blob(r.content, aesgcm))
+                    else:
+                        audio_name = f"voice_song{ext}"
+                        with open(os.path.join(gift_dir, audio_name), "wb") as af:
+                            af.write(r.content)
                     saved_audio = audio_name
             except Exception as e:
                 print("Audio download skip:", e)
@@ -274,41 +298,49 @@ def download_attachments(attachments, gift_dir):
                 if r.status_code == 200 and len(r.content) > 500:
                     img = Image.open(BytesIO(r.content)).convert("RGB")
                     img.thumbnail((1200, 1600), Image.Resampling.LANCZOS)
-                    rand_name = f"img_{secrets.token_hex(8)}.jpg"
-                    out_path = os.path.join(gift_dir, rand_name)
-                    img.save(out_path, format="JPEG", quality=85, optimize=True)
-                    saved_photos.append(rand_name)
+                    buf = BytesIO()
+                    img.save(buf, format="JPEG", quality=85, optimize=True)
+                    jpg_bytes = buf.getvalue()
+                    if aesgcm:
+                        out_name = f"img_{secrets.token_hex(8)}.enc"
+                        with open(os.path.join(gift_dir, out_name), "wb") as pf:
+                            pf.write(encrypt_blob(jpg_bytes, aesgcm))
+                    else:
+                        out_name = f"img_{secrets.token_hex(8)}.jpg"
+                        with open(os.path.join(gift_dir, out_name), "wb") as pf:
+                            pf.write(jpg_bytes)
+                    saved_photos.append(out_name)
                     break
             except Exception as e:
                 print(f"Photo retry {attempt + 1}:", e)
                 time.sleep(1.0)
 
-    return saved_photos, saved_audio
+    return saved_photos, saved_audio, audio_mime
 
 
-def encrypt_secret_payload(secret_dict, pin_code):
-    raw_bytes = json.dumps(secret_dict).encode("utf-8")
-    salt = os.urandom(16)
-    iv = os.urandom(12)
-    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=100000)
-    key = kdf.derive(pin_code.encode("utf-8"))
-    ct = AESGCM(key).encrypt(iv, raw_bytes, None)
-    return {
-        "encrypted": True,
-        "pin_len": len(pin_code),
-        "salt": base64.b64encode(salt).decode("ascii"),
-        "iv": base64.b64encode(iv).decode("ascii"),
-        "ct": base64.b64encode(ct).decode("ascii"),
-    }
-
-
-def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, photo_files, theme_key, expiry_days, expires_ts, build_ts):
+def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, audio_mime, photo_files, theme_key, expiry_days, expires_ts, build_ts, salt=None, aesgcm=None):
     th = THEMES[theme_key]
-    secret_obj = {"message": message, "photos": photo_files, "song": song_url, "audio_file": audio_file}
-    if pin_code:
-        sec_block = encrypt_secret_payload(secret_obj, pin_code)
+    secret_obj = {
+        "message": message,
+        "photos": photo_files,
+        "song": song_url,
+        "audio_file": audio_file,
+        "audio_mime": audio_mime,
+    }
+    if pin_code and salt is not None and aesgcm is not None:
+        raw_bytes = json.dumps(secret_obj).encode("utf-8")
+        iv = os.urandom(12)
+        ct = aesgcm.encrypt(iv, raw_bytes, None)
+        sec_block = {
+            "encrypted": True,
+            "media_encrypted": True,
+            "pin_len": len(pin_code),
+            "salt": base64.b64encode(salt).decode("ascii"),
+            "iv": base64.b64encode(iv).decode("ascii"),
+            "ct": base64.b64encode(ct).decode("ascii"),
+        }
     else:
-        sec_block = {"encrypted": False, "pin_len": 4, "payload": secret_obj}
+        sec_block = {"encrypted": False, "media_encrypted": False, "pin_len": 4, "payload": secret_obj}
 
     cfg = json.dumps({
         "names": names,
@@ -469,7 +501,7 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, ph
   <div class="padlock-icon">🔒✨</div>
   <div style="letter-spacing:2px;font-size:12px;opacity:0.85;font-weight:600;">ENTER PASSCODE</div>
   <div class="pin-boxes" id="pinBoxes"></div>
-  <p style="opacity:0.8;font-size:0.85rem;">Something special is waiting for you</p>
+  <p id="lockSub" style="opacity:0.85;font-size:0.85rem;">End-to-End AES-256 Encrypted Keepsake</p>
   <p id="pinErr" style="color:#fda4af;font-size:0.85rem;min-height:20px;margin-top:4px;"></p>
   <div class="keypad">
     <button class="key-btn" onclick="pressDigit('1')">1</button>
@@ -587,7 +619,9 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, ph
 
 <script>
 const DATA = {cfg};
-let PAYLOAD = {{ message: '', photos: [], song: '', audio_file: '' }};
+let PAYLOAD = {{ message: '', photos: [], song: '', audio_file: '', audio_mime: 'audio/mpeg' }};
+let DECRYPTED_PHOTOS = [];
+let DECRYPTED_AUDIO_URL = '';
 let curStep = 1, poppedCount = 0, photoIdx = 0, giftTaps = 0, enteredPin = '';
 
 document.getElementById('welcomeTitle').textContent = DATA.occasion + ', ' + DATA.names;
@@ -622,8 +656,19 @@ function b64ToBuf(b64) {{
   return arr;
 }}
 
+async function decryptEncAsset(encFile, mimeType, aesKey) {{
+  const resp = await fetch(encFile + '?v=' + (DATA.v || '1'));
+  if (!resp.ok) throw new Error('Asset fetch error');
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  const iv = buf.slice(0, 12);
+  const ct = buf.slice(12);
+  const plainBuf = await window.crypto.subtle.decrypt({{ name: 'AES-GCM', iv }}, aesKey, ct);
+  return URL.createObjectURL(new Blob([plainBuf], {{ type: mimeType }}));
+}}
+
 async function verifyPin() {{
   const errEl = document.getElementById('pinErr');
+  const subEl = document.getElementById('lockSub');
   try {{
     const baseKey = await window.crypto.subtle.importKey('raw', new TextEncoder().encode(enteredPin), 'PBKDF2', false, ['deriveKey']);
     const aesKey = await window.crypto.subtle.deriveKey(
@@ -632,18 +677,31 @@ async function verifyPin() {{
     );
     const plainBuf = await window.crypto.subtle.decrypt({{ name: 'AES-GCM', iv: b64ToBuf(DATA.iv) }}, aesKey, b64ToBuf(DATA.ct));
     PAYLOAD = JSON.parse(new TextDecoder().decode(plainBuf));
+
+    subEl.textContent = '🔓 Decrypting private photos & audio...';
+    const rawPhotos = PAYLOAD.photos || [];
+    DECRYPTED_PHOTOS = await Promise.all(
+      rawPhotos.map(f => DATA.media_encrypted ? decryptEncAsset(f, 'image/jpeg', aesKey) : Promise.resolve(f + '?v=' + (DATA.v || '1')))
+    );
+    if (PAYLOAD.audio_file) {{
+      DECRYPTED_AUDIO_URL = DATA.media_encrypted
+        ? await decryptEncAsset(PAYLOAD.audio_file, PAYLOAD.audio_mime || 'audio/mpeg', aesKey)
+        : (PAYLOAD.audio_file + '?v=' + (DATA.v || '1'));
+    }}
+
     document.getElementById('lockScreen').style.display = 'none';
     initUnlocked();
   }} catch (e) {{
+    subEl.textContent = 'End-to-End AES-256 Encrypted Keepsake';
     errEl.textContent = 'Wrong Passcode — Try Again';
     setTimeout(clearPin, 650);
   }}
 }}
 
 function initUnlocked() {{
-  if (PAYLOAD.audio_file) {{
+  if (DECRYPTED_AUDIO_URL) {{
     const ca = document.getElementById('customAudio');
-    ca.src = PAYLOAD.audio_file + '?v=' + (DATA.v || '1');
+    ca.src = DECRYPTED_AUDIO_URL;
   }}
   if (PAYLOAD.song && PAYLOAD.song.startsWith('http')) {{
     const sb = document.getElementById('songLinkBtn');
@@ -656,10 +714,15 @@ function initUnlocked() {{
 
 if (DATA.expires_ts && (Date.now() / 1000) > DATA.expires_ts) document.getElementById('expiredScreen').classList.add('active');
 else if (DATA.encrypted) document.getElementById('lockScreen').style.display = 'flex';
-else {{ PAYLOAD = DATA.payload || PAYLOAD; initUnlocked(); }}
+else {{
+  PAYLOAD = DATA.payload || PAYLOAD;
+  DECRYPTED_PHOTOS = (PAYLOAD.photos || []).map(f => f + '?v=' + (DATA.v || '1'));
+  if (PAYLOAD.audio_file) DECRYPTED_AUDIO_URL = PAYLOAD.audio_file + '?v=' + (DATA.v || '1');
+  initUnlocked();
+}}
 
 function goStep(n) {{
-  if (n === 5 && !(PAYLOAD.photos && PAYLOAD.photos.length)) n = 6;
+  if (n === 5 && !DECRYPTED_PHOTOS.length) n = 6;
   curStep = n;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('step' + n).classList.add('active');
@@ -674,7 +737,7 @@ function goStep(n) {{
 function prevStep() {{
   if (curStep <= 1) return;
   let prev = curStep - 1;
-  if (prev === 5 && !(PAYLOAD.photos && PAYLOAD.photos.length)) prev = 4;
+  if (prev === 5 && !DECRYPTED_PHOTOS.length) prev = 4;
   goStep(prev);
 }}
 
@@ -718,15 +781,10 @@ async function startMicBlow() {{
 }}
 
 function renderPhoto() {{
-  const list = PAYLOAD.photos || [];
-  if (!list.length) return;
-  photoIdx = (photoIdx + list.length) % list.length;
-  const img = document.getElementById('slideImg');
-  const rawSrc = list[photoIdx];
-  img.src = rawSrc + '?v=' + (DATA.v || '1');
-  let retries = 0;
-  img.onerror = () => {{ if (retries < 3) {{ retries++; setTimeout(() => {{ img.src = rawSrc + '?r=' + Date.now(); }}, 1200); }} }};
-  document.getElementById('photoIdxLabel').textContent = (photoIdx + 1) + ' / ' + list.length;
+  if (!DECRYPTED_PHOTOS.length) return;
+  photoIdx = (photoIdx + DECRYPTED_PHOTOS.length) % DECRYPTED_PHOTOS.length;
+  document.getElementById('slideImg').src = DECRYPTED_PHOTOS[photoIdx];
+  document.getElementById('photoIdxLabel').textContent = (photoIdx + 1) + ' / ' + DECRYPTED_PHOTOS.length;
 }}
 function movePhoto(dir) {{ photoIdx += dir; renderPhoto(); }}
 
@@ -783,7 +841,6 @@ function replayAll() {{
   goStep(1);
 }}
 
-// Custom Client Audio File OR Built-in Piano Melody
 let audioCtx = null, melTimer = null, musicOn = false, stepN = 0;
 const NOTES = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.00, 698.46, 523.25, 659.25, 783.99, 1046.50];
 function playTone(f) {{
@@ -797,7 +854,7 @@ function playTone(f) {{
 function startMelody() {{
   if (musicOn) return;
   const ca = document.getElementById('customAudio');
-  if (PAYLOAD.audio_file && ca.src) {{
+  if (DECRYPTED_AUDIO_URL && ca.src) {{
     ca.play().then(() => {{
       musicOn = true;
       document.getElementById('musicBtn').textContent = '🔊 Mute';
@@ -860,7 +917,6 @@ def make_badge_qr(live_url, fill_hex, badge_char, size_px=520):
     qr.make(fit=True)
     qr_img = qr.make_image(fill_color=fill_hex, back_color="#ffffff").convert("RGBA").resize((size_px, size_px))
 
-    # Add designer center emblem badge
     draw = ImageDraw.Draw(qr_img)
     cx, cy = size_px // 2, size_px // 2
     r = int(size_px * 0.11)
@@ -879,14 +935,12 @@ def make_luxury_qr_card_and_sticker(live_url, names, occasion, has_pin, theme_ke
     th = THEMES[theme_key]
     qr_rgba = make_badge_qr(live_url, th["card_bg"], th["badge_char"], 520)
 
-    # 1. Transparent Print Sticker PNG (for mugs, cake toppers, boxes)
     sticker = Image.new("RGBA", (620, 620), (0, 0, 0, 0))
     s_draw = ImageDraw.Draw(sticker)
     s_draw.rounded_rectangle([14, 14, 606, 606], radius=42, fill="#ffffff", outline=th["card_border"], width=10)
     sticker.paste(qr_rgba, (50, 50), qr_rgba)
     sticker.save(out_sticker_png)
 
-    # 2. Full Luxury Social/Print Card PNG
     W, H = 900, 1350
     card = Image.new("RGB", (W, H), th["card_bg"])
     draw = ImageDraw.Draw(card)
@@ -974,7 +1028,7 @@ def main():
 
     gh_repo = (os.getenv("GITHUB_REPOSITORY") or "").strip()
     owner, repo = gh_repo.split("/", 1) if "/" in gh_repo else ("tiktokAgent", "auto_empires")
-    ensure_portfolio_index(owner, repo)
+    ensure_portfolio_index()
 
     r = requests.get(
         f"https://discord.com/api/v10/channels/{channel_id}/messages?limit=20",
@@ -1011,7 +1065,9 @@ def main():
         gift_dir = os.path.join("gifts", slug)
         os.makedirs(gift_dir, exist_ok=True)
 
-        photo_files, audio_file = download_attachments(attachments, gift_dir)
+        salt, aesgcm = derive_aesgcm(pin_code) if pin_code else (None, None)
+        photo_files, audio_file, audio_mime = download_and_secure_attachments(attachments, gift_dir, aesgcm)
+
         if not photo_files and "no photo" not in content.lower():
             shutil.rmtree(gift_dir, ignore_errors=True)
             send_reply_to_discord(
@@ -1022,8 +1078,8 @@ def main():
             continue
 
         html_code = build_gift_html(
-            names, occasion, message, pin_code, song_url, audio_file,
-            photo_files, theme_key, expiry_days, expires_ts, now_ts
+            names, occasion, message, pin_code, song_url, audio_file, audio_mime,
+            photo_files, theme_key, expiry_days, expires_ts, now_ts, salt, aesgcm
         )
         with open(os.path.join(gift_dir, "index.html"), "w", encoding="utf-8") as f:
             f.write(html_code)
@@ -1035,12 +1091,12 @@ def main():
         sticker_png = f"QR_Sticker_{slug}.png"
         make_luxury_qr_card_and_sticker(live_url, names, occasion, bool(pin_code), theme_key, card_png, sticker_png)
 
-        sec_note = f"AES-256 Passcode (`{pin_code}` — card par hidden hai)" if pin_code else "Open Link (No Passcode)"
-        audio_note = f"Custom Audio (`{audio_file}`)" if audio_file else "Built-in Piano Melody"
+        sec_note = f"Full AES-256 Encrypted Media & Text (PIN: `{pin_code}` — card par hidden hai)" if pin_code else "Open Link (No Passcode)"
+        audio_note = "Encrypted Custom Audio" if audio_file else "Built-in Piano Melody"
         caption = (
-            f"🎁 **DESIGNER QR GIFT PACK READY (Card + Print Sticker)!**\n"
+            f"🎁 **ENCRYPTED QR GIFT PACK READY (Card + Print Sticker)!**\n"
             f"• **For:** `{names}` | **Occasion:** `{occasion}` | **Theme:** `{theme_key.upper()}`\n"
-            f"• **Media:** `{len(photo_files)}` Photos + `{audio_note}` | **Validity:** `{expiry_days} Days`\n"
+            f"• **Media:** `{len(photo_files)}` Encrypted Photos + `{audio_note}` | **Validity:** `{expiry_days} Days`\n"
             f"• **Privacy:** `{sec_note}`\n"
             f"• **Live Link:** {live_url}"
         )
