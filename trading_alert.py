@@ -15,7 +15,6 @@ PKT = timezone(timedelta(hours=5))
 HISTORY_FILE = "trade_history.json"
 
 
-# ---------------------------------------------------------------- settings
 def env_float(name, default):
     try:
         return float(os.getenv(name) or default)
@@ -26,17 +25,16 @@ def env_float(name, default):
 ACCOUNT_BALANCE = env_float("ACCOUNT_BALANCE", 1000.0)
 RISK_USD = env_float("RISK_USD", 20.0)
 MAX_DAILY_LOSS_R = env_float("MAX_DAILY_LOSS_R", 2.0)
-TARGET_RR = env_float("TARGET_RR", 2.0)                    # TP = 1:TARGET_RR
-MAX_OPEN_TRADES = int(env_float("MAX_OPEN_TRADES", 1))     # Gold + Silver aapas mein correlated hain
-NO_TRADE_COOLDOWN_H = env_float("NO_TRADE_COOLDOWN_H", 0)  # 0 = har run par message; 3 = NO TRADE message 3 ghante mein ek baar
+TARGET_RR = env_float("TARGET_RR", 2.5)                    # 50% close @ +1R, baqi 50% runner @ +2.5R
+MAX_OPEN_TRADES = int(env_float("MAX_OPEN_TRADES", 1))
+NO_TRADE_COOLDOWN_H = env_float("NO_TRADE_COOLDOWN_H", 0)
 KILLZONE_START = env_float("KILLZONE_START", 12.0)         # PKT
 KILLZONE_END = env_float("KILLZONE_END", 21.5)             # PKT
 
 RSI_BUY = (42.0, 63.0)
 RSI_SELL = (37.0, 58.0)
-MAX_EMA_DIST = 1.25  # 1H EMA20 se door-ness (ATR mein)
+MAX_EMA_DIST = 1.25
 
-# spread = broker ka andaza (aap ke broker ke hisaab se badal sakte hain)
 ASSETS = {
     "GOLD": {"name": "Gold (XAU/USD)", "symbol": "GC=F", "spot": "XAU", "contract": 100.0, "digits": 2, "spread": 0.30},
     "SILVER": {"name": "Silver (XAG/USD)", "symbol": "SI=F", "spot": "XAG", "contract": 5000.0, "digits": 3, "spread": 0.03},
@@ -53,7 +51,6 @@ PREFERRED = [
 ]
 
 
-# ---------------------------------------------------------------- helpers
 def fmt(v, d=2):
     try:
         return f"{float(v):.{d}f}"
@@ -70,11 +67,10 @@ def safe_float(val):
         return None
 
 
-# ---------------------------------------------------------------- discord
 def get_webhook():
     url = os.getenv("TRADING_WEBHOOK", "").strip()
     if not url:
-        raise RuntimeError("TRADING_WEBHOOK secret nahi mili! GitHub Secrets mein TRADING_WEBHOOK add karein.")
+        raise RuntimeError("TRADING_WEBHOOK secret nahi mili!")
     return url
 
 
@@ -134,7 +130,6 @@ def post_discord(text, image_path=None, image_caption=""):
         time.sleep(0.8)
 
 
-# ---------------------------------------------------------------- history
 def default_history():
     return {
         "stats": {"wins": 0, "losses": 0, "be": 0, "expired": 0, "net_r": 0.0},
@@ -174,12 +169,10 @@ def save_history(data):
 
 
 def log_signal(history, now_str, decision, detail=""):
-    """Har run ka faisla save hota hai taake baad mein bot ki performance parkhi ja sake."""
     history["signal_log"].append({"time": now_str, "decision": decision, "detail": str(detail)[:300]})
     history["signal_log"] = history["signal_log"][-200:]
 
 
-# ---------------------------------------------------------------- AI calls
 def parse_json_obj(raw):
     raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.DOTALL | re.IGNORECASE).strip()
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
@@ -264,7 +257,6 @@ def ask_auditor_json(prompt, exclude_groq_model=None):
     return data, f"Dual-AI Auditor ({g_model})"
 
 
-# ---------------------------------------------------------------- news
 def fetch_usd_news(now_pkt):
     url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
     for attempt in range(2):
@@ -274,7 +266,7 @@ def fetch_usd_news(now_pkt):
                 if attempt == 0:
                     time.sleep(2)
                     continue
-                return "⚠️ News feed available nahi (news check nahi ho saka — khud check karein).", False
+                return "⚠️ News feed available nahi (khud check karein).", False
             events = r.json()
             today_red, danger_titles = [], []
             danger = False
@@ -308,7 +300,6 @@ def fetch_usd_news(now_pkt):
     return "⚠️ News check nahi ho saka.", False
 
 
-# ---------------------------------------------------------------- market data
 def fetch_spot_price(code):
     try:
         r = requests.get(f"https://api.gold-api.com/price/{code}", timeout=10)
@@ -356,7 +347,6 @@ def strip_ts(candles_ts):
 
 
 def resample_ts(candles_ts, hours):
-    """Timestamp ke mutabiq asal 4H/1D candles banata hai."""
     bucket = hours * 3600
     out, cur_key, cur = [], None, None
     for ts, o, h, l, c in candles_ts:
@@ -422,7 +412,7 @@ def calc_atr(candles, p=14):
     return atr
 
 
-def summarize(candles, offset):
+def summarize(candles, offset=0.0):
     sh = [(o + offset, h + offset, l + offset, c + offset) for o, h, l, c in candles]
     cl, hi, lo = [x[3] for x in sh], [x[1] for x in sh], [x[2] for x in sh]
     p = cl[-1]
@@ -435,9 +425,42 @@ def summarize(candles, offset):
     }
 
 
-def evaluate_confluence_gate(mdata):
-    """Filter: 1D+4H+1H trend alignment + 1H EMA20 pullback + RSI zone + 15M confirmation + 4H RSI extreme check.
-    Yeh sirf filter hai — kisi win-rate ki guarantee nahi."""
+def fetch_dxy_context():
+    """US Dollar Index (DXY) inverse correlation filter for Gold & Silver."""
+    c1h_ts = fetch_candles_ts("DX-Y.NYB", "1h", "15d")
+    if not c1h_ts:
+        return {"trend": "UNKNOWN", "rsi": 50.0, "p": 0.0, "label": "DXY feed unavailable (neutral)"}
+    s = summarize(strip_ts(c1h_ts), 0.0)
+    return {
+        "trend": s["trend"],
+        "rsi": s["rsi"],
+        "p": s["p"],
+        "label": f"DXY `{s['p']:.2f}` | 1H Trend: `{s['trend']}` (RSI `{s['rsi']:.1f}`)",
+    }
+
+
+def check_15m_rejection(c15, direction):
+    """Requires 15M bullish/bearish confirmation or wick rejection before entering."""
+    if len(c15) < 2:
+        return True, "15M candle ok"
+    po, ph, pl, pc = c15[-2]
+    o, h, l, c = c15[-1]
+    body = abs(c - o)
+    lower_wick = min(o, c) - l
+    upper_wick = h - max(o, c)
+
+    if direction == "BUY":
+        if c > o or lower_wick > body * 1.1 or c > ph:
+            return True, "15M bullish bounce/rejection confirmed"
+        return False, "15M abhi red/falling hai (bullish bounce candle ka intezar)"
+    if direction == "SELL":
+        if c < o or upper_wick > body * 1.1 or c < pl:
+            return True, "15M bearish rejection confirmed"
+        return False, "15M abhi green/rising hai (bearish rejection candle ka intezar)"
+    return False, "No direction"
+
+
+def evaluate_confluence_gate(mdata, dxy_info):
     t1d, t4h, t1h, t15 = mdata["t1d"], mdata["t4h"], mdata["t1h"], mdata["t15"]
     if mdata.get("stale"):
         return "NONE", "Market band ya data purana (stale) hai — signal nahi liya gaya."
@@ -446,27 +469,33 @@ def evaluate_confluence_gate(mdata):
     dist = abs(p - t1h["e20"]) / atr1h
 
     if t1d["trend"] == "BULLISH" and t4h["trend"] == "BULLISH" and t1h["trend"] == "BULLISH":
-        if t15["trend"] == "BEARISH":
-            return "NONE", "Bullish trend lekin 15M abhi neeche ja raha hai (confirmation nahi)."
+        if dxy_info["trend"] == "BULLISH" and dxy_info["rsi"] > 56.0:
+            return "NONE", f"DXY strong BULLISH (RSI {dxy_info['rsi']:.1f}) — Gold/Silver BUY risky hai."
         if t4h["rsi"] >= 72.0:
             return "NONE", f"4H RSI {t4h['rsi']:.1f} overbought — BUY risky hai."
-        if RSI_BUY[0] <= t1h["rsi"] <= RSI_BUY[1] and dist <= MAX_EMA_DIST:
-            return "BUY", f"A+ Confluence: 1D+4H+1H BULLISH, RSI {t1h['rsi']:.1f} pullback zone, near 1H EMA20 ({dist:.2f}x ATR), 15M confirmed."
-        return "NONE", f"Bullish trend lekin abhi pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 distance {dist:.2f}x ATR)."
+        if not (RSI_BUY[0] <= t1h["rsi"] <= RSI_BUY[1] and dist <= MAX_EMA_DIST):
+            return "NONE", f"Bullish trend lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
+        rej_ok, rej_msg = check_15m_rejection(mdata["c15"], "BUY")
+        if not rej_ok:
+            return "NONE", rej_msg
+        return "BUY", f"A+ Confluence: 1D+4H+1H BULLISH, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
 
     if t1d["trend"] == "BEARISH" and t4h["trend"] == "BEARISH" and t1h["trend"] == "BEARISH":
-        if t15["trend"] == "BULLISH":
-            return "NONE", "Bearish trend lekin 15M abhi upar ja raha hai (confirmation nahi)."
+        if dxy_info["trend"] == "BEARISH" and dxy_info["rsi"] < 44.0:
+            return "NONE", f"DXY strong BEARISH (RSI {dxy_info['rsi']:.1f}) — Gold/Silver SELL risky hai."
         if t4h["rsi"] <= 28.0:
             return "NONE", f"4H RSI {t4h['rsi']:.1f} oversold — SELL risky hai."
-        if RSI_SELL[0] <= t1h["rsi"] <= RSI_SELL[1] and dist <= MAX_EMA_DIST:
-            return "SELL", f"A+ Confluence: 1D+4H+1H BEARISH, RSI {t1h['rsi']:.1f} pullback zone, near 1H EMA20 ({dist:.2f}x ATR), 15M confirmed."
-        return "NONE", f"Bearish trend lekin abhi pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 distance {dist:.2f}x ATR)."
+        if not (RSI_SELL[0] <= t1h["rsi"] <= RSI_SELL[1] and dist <= MAX_EMA_DIST):
+            return "NONE", f"Bearish trend lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
+        rej_ok, rej_msg = check_15m_rejection(mdata["c15"], "SELL")
+        if not rej_ok:
+            return "NONE", rej_msg
+        return "SELL", f"A+ Confluence: 1D+4H+1H BEARISH, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
 
     return "NONE", f"Timeframe conflict (1D:{t1d['trend']} | 4H:{t4h['trend']} | 1H:{t1h['trend']}) — A+ alignment nahi hai."
 
 
-def load_asset_data(key, now_ts):
+def load_asset_data(key, now_ts, dxy_info):
     info = ASSETS[key]
     c1h_ts = fetch_candles_ts(info["symbol"], "1h", "30d")
     if not c1h_ts:
@@ -485,22 +514,22 @@ def load_asset_data(key, now_ts):
         offset = spot - last_close
         src_note = f"Synced to live Spot {spot:.{d}f}"
     else:
-        src_note = "Futures reference (spot sync skip)"
+        src_note = "Futures reference"
 
     stale = (now_ts - c15_ts[-1][0]) > 2 * 3600
 
     t1d, t4h, t1h, t15 = summarize(c1d, offset), summarize(c4h, offset), summarize(c1h, offset), summarize(c15, offset)
     mdata = {
-        "c1h": c1h, "c15_ts": c15_ts, "offset": offset, "price": t15["p"], "stale": stale,
+        "c1h": c1h, "c15": c15, "c15_ts": c15_ts, "offset": offset, "price": t15["p"], "stale": stale,
         "t1d": t1d, "t4h": t4h, "t1h": t1h, "t15": t15,
     }
-    gate_dir, gate_reason = evaluate_confluence_gate(mdata)
+    gate_dir, gate_reason = evaluate_confluence_gate(mdata, dxy_info)
     mdata["gate_dir"] = gate_dir
     mdata["gate_reason"] = gate_reason
 
     mdata["text"] = (
         f"=== {info['name']} ({src_note}) ===\n"
-        f"Current Price: {t15['p']:.{d}f} | HARD CONFLUENCE GATE: {gate_dir} ({gate_reason})\n"
+        f"Current Price: {t15['p']:.{d}f} | {dxy_info['label']} | HARD CONFLUENCE GATE: {gate_dir} ({gate_reason})\n"
         f"[DAILY] Trend: {t1d['trend']} | EMA20: {t1d['e20']:.{d}f} | RSI: {t1d['rsi']:.1f} | Sup: {t1d['sup']:.{d}f} | Res: {t1d['res']:.{d}f}\n"
         f"[4H] Trend: {t4h['trend']} | EMA20: {t4h['e20']:.{d}f} | EMA50: {t4h['e50']:.{d}f} | RSI: {t4h['rsi']:.1f} | ATR: {t4h['atr']:.{d}f} | Sup: {t4h['sup']:.{d}f} | Res: {t4h['res']:.{d}f}\n"
         f"[1H] Trend: {t1h['trend']} | EMA20: {t1h['e20']:.{d}f} | EMA50: {t1h['e50']:.{d}f} | RSI: {t1h['rsi']:.1f} | ATR: {t1h['atr']:.{d}f} | Sup: {t1h['sup']:.{d}f} | Res: {t1h['res']:.{d}f}\n"
@@ -509,7 +538,6 @@ def load_asset_data(key, now_ts):
     return mdata
 
 
-# ---------------------------------------------------------------- chart
 def generate_chart_png(pair_key, mdata, action="NO TRADE", entry=None, sl=None, tp=None, valid_levels=False):
     try:
         info = ASSETS[pair_key]
@@ -537,9 +565,11 @@ def generate_chart_png(pair_key, mdata, action="NO TRADE", entry=None, sl=None, 
         ax.axhline(live_p, color="#b2b5be", linestyle=":", linewidth=1.0, alpha=0.8, label=f"Live: {live_p:.{d}f}")
 
         if valid_levels and action in ("BUY", "SELL") and None not in (entry, sl, tp):
+            tp1 = entry + (entry - sl) if action == "BUY" else entry - (sl - entry)
             ax.axhline(entry, color="#2196f3", linestyle="-", linewidth=1.6, label=f"ENTRY: {entry:.{d}f}")
             ax.axhline(sl, color="#ff5252", linestyle="--", linewidth=1.6, label=f"SL: {sl:.{d}f}")
-            ax.axhline(tp, color="#00e676", linestyle="--", linewidth=1.6, label=f"TP: {tp:.{d}f}")
+            ax.axhline(tp1, color="#ffd54f", linestyle=":", linewidth=1.4, label=f"TP1 (50% @ +1R): {tp1:.{d}f}")
+            ax.axhline(tp, color="#00e676", linestyle="--", linewidth=1.6, label=f"TP2 (Runner): {tp:.{d}f}")
             title_txt = f"{info['name']} — 1H Chart | {action} A+ SETUP"
         else:
             sup, res = mdata["t1h"]["sup"], mdata["t1h"]["res"]
@@ -568,7 +598,6 @@ def generate_chart_png(pair_key, mdata, action="NO TRADE", entry=None, sl=None, 
         return None
 
 
-# ---------------------------------------------------------------- trade tracking
 def evaluate_open_trades(history, market_map, now_ts, today_pkt):
     still_open, updates = [], []
     for tr in history.get("open_trades", []):
@@ -591,11 +620,10 @@ def evaluate_open_trades(history, market_map, now_ts, today_pkt):
             if ts <= tr.get("ts", 0):
                 continue
             hi, lo = h + offset, l + offset
-            # Pehle purani SL (ya BE) check, phir TP, aakhir mein is candle se BE update (conservative).
             sl_now = entry if be_protected else sl
             if action == "BUY":
                 if lo <= sl_now:
-                    outcome = "BE" if be_protected else "LOSS"
+                    outcome = "PARTIAL_BE" if be_protected else "LOSS"
                     break
                 if hi >= tp:
                     outcome = "WIN"
@@ -604,7 +632,7 @@ def evaluate_open_trades(history, market_map, now_ts, today_pkt):
                     be_protected = True
             elif action == "SELL":
                 if hi >= sl_now:
-                    outcome = "BE" if be_protected else "LOSS"
+                    outcome = "PARTIAL_BE" if be_protected else "LOSS"
                     break
                 if lo <= tp:
                     outcome = "WIN"
@@ -613,16 +641,20 @@ def evaluate_open_trades(history, market_map, now_ts, today_pkt):
                     be_protected = True
 
         if outcome == "WIN":
+            total_r = round(0.5 * 1.0 + 0.5 * rr, 2) if tr.get("be_alerted") else round(rr, 2)
             history["stats"]["wins"] += 1
-            history["stats"]["net_r"] = round(history["stats"]["net_r"] + rr, 2)
-            tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = f"WIN (+{rr:.1f}R)", round(rr, 2), now_ts, today_pkt
+            history["stats"]["net_r"] = round(history["stats"]["net_r"] + total_r, 2)
+            tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = f"WIN (+{total_r:.2f}R)", total_r, now_ts, today_pkt
+            tr["session"] = "London" if "12:" in tr.get("time_pkt", "") or "01:" in tr.get("time_pkt", "") or "02:" in tr.get("time_pkt", "") or "03:" in tr.get("time_pkt", "") or "04:" in tr.get("time_pkt", "") else "NY"
             history["closed_trades"].append(tr)
-            updates.append(f"✅ **TP HIT (WIN +{rr:.1f}R):** {pair} {action} @ `{entry:.{d}f}` → TP `{tp:.{d}f}`")
-        elif outcome == "BE":
+            updates.append(f"✅ **TP2 HIT (FULL WIN +{total_r:.2f}R):** {pair} {action} @ `{entry:.{d}f}` → TP `{tp:.{d}f}`")
+        elif outcome == "PARTIAL_BE":
+            history["stats"]["wins"] += 1
             history["stats"]["be"] = history["stats"].get("be", 0) + 1
-            tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = "BREAK-EVEN (0.0R)", 0.0, now_ts, today_pkt
+            history["stats"]["net_r"] = round(history["stats"]["net_r"] + 0.5, 2)
+            tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = "PARTIAL WIN (+0.5R)", 0.5, now_ts, today_pkt
             history["closed_trades"].append(tr)
-            updates.append(f"🛡️ **BREAK-EVEN CLOSED (0.0R — Account Safe):** {pair} {action} @ `{entry:.{d}f}` (+1R ke baad entry par close)")
+            updates.append(f"💰 **50% PARTIAL PROFIT LOCKED (+0.5R Net):** {pair} {action} @ `{entry:.{d}f}` (50% @ +1R booked, baqi entry par safe close)")
         elif outcome == "LOSS":
             history["stats"]["losses"] += 1
             history["stats"]["net_r"] = round(history["stats"]["net_r"] - 1.0, 2)
@@ -640,11 +672,11 @@ def evaluate_open_trades(history, market_map, now_ts, today_pkt):
             if be_protected and not tr.get("be_alerted"):
                 tr["be_alerted"] = True
                 updates.append(
-                    f"🛡️ **BREAK-EVEN ALERT (+1.0R Reached!):** {pair} {action} @ `{entry:.{d}f}` — "
-                    f"**MT5 par SL ko Entry (`{entry:.{d}f}`) par shift kar dein (ab yeh trade Risk-Free hai)!**"
+                    f"💰 **+1.0R PARTIAL PROFIT & BREAK-EVEN ALERT:** {pair} {action} @ `{entry:.{d}f}` — "
+                    f"**MT5 par 50% lot close kar ke profit book karein aur baqi 50% ka SL Entry (`{entry:.{d}f}`) par shift kar dein!**"
                 )
             else:
-                be_tag = " *(Risk-Free / BE)*" if be_protected else ""
+                be_tag = " *(50% Booked + Runner Risk-Free)*" if be_protected else ""
                 updates.append(f"🟡 **ACTIVE{be_tag}:** {pair} {action} @ `{entry:.{d}f}` | Live: `{live_p:.{d}f}` ({fl_r:+.2f}R) | SL `{sl:.{d}f}` | TP `{tp:.{d}f}`")
             still_open.append(tr)
 
@@ -665,11 +697,10 @@ def check_daily_loss_lock(history, today_pkt):
 
 
 def perf_summary(history):
-    """Closed trades se detail performance: Avg R, Profit Factor, Max Drawdown, pair-wise W/L."""
     rows = []
     for t in history.get("closed_trades", []):
         res = str(t.get("result", ""))
-        if res.startswith(("WIN", "LOSS", "BREAK-EVEN")):
+        if res.startswith(("WIN", "LOSS", "BREAK-EVEN", "PARTIAL")):
             rows.append((t.get("pair", "?"), float(t.get("r_result") or 0.0)))
     if not rows:
         return ""
@@ -698,7 +729,7 @@ def format_scorecard(history, updates):
     w, l, be = st["wins"], st["losses"], st.get("be", 0)
     decided = w + l
     wr = (w / decided * 100.0) if decided > 0 else 0.0
-    header = f"🏆 **Wins:** {w} | 🛡️ **BE:** {be} | ❌ **Losses:** {l} | 🎯 **Win Rate:** {wr:.1f}% | 📈 **Net:** {st['net_r']:+.1f}R"
+    header = f"🏆 **Wins:** {w} | 💰 **Partial/BE:** {be} | ❌ **Losses:** {l} | 🎯 **Win Rate:** {wr:.1f}% | 📈 **Net:** {st['net_r']:+.1f}R"
     perf = perf_summary(history)
     if perf:
         header += "\n" + perf
@@ -707,10 +738,53 @@ def format_scorecard(history, updates):
     return header + "\n• *Abhi koi pichli active trade tracked nahi hai (agla A+ APPROVED signal khud track hoga).*"
 
 
-# ---------------------------------------------------------------- plan validation
+def maybe_post_weekly_equity(history, now):
+    """Every Sunday PKT, posts a visual Equity Curve chart and session analytics."""
+    if now.weekday() != 6:
+        return
+    week_key = now.strftime("%Y-W%W")
+    if history["meta"].get("last_weekly_report") == week_key:
+        return
+    closed = [t for t in history.get("closed_trades", []) if str(t.get("result", "")).startswith(("WIN", "LOSS", "BREAK-EVEN", "PARTIAL"))]
+    if len(closed) < 3:
+        return
+
+    history["meta"]["last_weekly_report"] = week_key
+    save_history(history)
+
+    cum = [0.0]
+    for t in closed:
+        cum.append(round(cum[-1] + float(t.get("r_result") or 0.0), 2))
+
+    eq_path = "weekly_equity.png"
+    try:
+        fig, ax = plt.subplots(figsize=(9, 4.2), dpi=130)
+        fig.patch.set_facecolor("#131722")
+        ax.set_facecolor("#131722")
+        ax.plot(range(len(cum)), cum, color="#00e676", linewidth=2.4, marker="o", markersize=4)
+        ax.axhline(0, color="#64748b", linestyle="--", linewidth=1)
+        ax.set_title("Weekly Cumulative Performance (Net R)", color="#ffffff", fontsize=12, fontweight="bold")
+        ax.tick_params(colors="#b2b5be")
+        ax.grid(True, color="#2a2e39", linewidth=0.5)
+        for sp in ax.spines.values():
+            sp.set_color("#2a2e39")
+        plt.tight_layout()
+        plt.savefig(eq_path, facecolor=fig.get_facecolor())
+        plt.close(fig)
+    except Exception:
+        plt.close("all")
+        eq_path = None
+
+    post_discord(
+        f"📅 **SUNDAY WEEKLY PERFORMANCE REPORT ({now.strftime('%d %b %Y')})**\n"
+        f"{perf_summary(history)}\n"
+        f"• Total Closed Trades: `{len(closed)}` | Net Growth: `{cum[-1]:+.2f}R` (~`${cum[-1] * RISK_USD:+.0f}`)",
+        eq_path,
+        "📈 **Weekly Equity Curve (R-Multiple)**",
+    )
+
+
 def build_validated_plan(s1, pair, action, md):
-    """AI ke SL ko check karta hai; Entry = live price (Market) aur TP = 1:TARGET_RR Python khud set karta hai.
-    Lot size mein spread bhi shamil hai."""
     info = ASSETS[pair]
     live = md["price"]
     atr = max(md["t1h"]["atr"], 1e-6)
@@ -727,31 +801,36 @@ def build_validated_plan(s1, pair, action, md):
         return None, "SL bohat tight hai (1.1x 1H ATR se kam)"
     if sl_dist > 3.0 * atr:
         return None, "SL bohat door hai (3x 1H ATR se zyada)"
+    tp1 = entry + 1.0 * sl_dist if action == "BUY" else entry - 1.0 * sl_dist
     tp = entry + TARGET_RR * sl_dist if action == "BUY" else entry - TARGET_RR * sl_dist
     eff_dist = sl_dist + info["spread"]
     lot = math.floor(RISK_USD / (eff_dist * info["contract"]) * 100.0) / 100.0
-    if lot < 0.01:
-        lot = 0.01
+    if lot < 0.02:
+        lot = 0.02  # Minimum 0.02 lot taake +1R par 50% (0.01) partial close ho sake
     actual_risk = lot * eff_dist * info["contract"]
-    if actual_risk > RISK_USD * 1.5:
-        return None, f"Minimum lot (0.01) bhi risk se zyada hai (~${actual_risk:.1f} > ${RISK_USD * 1.5:.1f})"
+    if actual_risk > RISK_USD * 1.8:
+        lot = 0.01
+        actual_risk = lot * eff_dist * info["contract"]
+    if actual_risk > RISK_USD * 1.8:
+        return None, f"Minimum lot bhi risk limit se zyada hai (~${actual_risk:.1f})"
     return {
-        "entry": entry, "sl": round(sl, info["digits"]), "tp": round(tp, info["digits"]),
+        "entry": entry, "sl": round(sl, info["digits"]),
+        "tp1": round(tp1, info["digits"]), "tp": round(tp, info["digits"]),
         "rr": TARGET_RR, "lot": lot, "risk": actual_risk,
     }, ""
 
 
-# ---------------------------------------------------------------- main
 def main():
     now = datetime.now(PKT)
     now_ts = int(time.time())
     today_pkt = now.strftime("%Y-%m-%d")
     now_str = now.strftime("%a %d %b %Y — %I:%M %p PKT")
     news_text, news_danger = fetch_usd_news(now)
+    dxy_info = fetch_dxy_context()
 
     market_map = {}
     for k in ("GOLD", "SILVER"):
-        res = load_asset_data(k, now_ts)
+        res = load_asset_data(k, now_ts, dxy_info)
         if res:
             market_map[k] = res
 
@@ -762,7 +841,9 @@ def main():
     history = load_history()
     trade_updates = evaluate_open_trades(history, market_map, now_ts, today_pkt)
     scorecard_text = format_scorecard(history, trade_updates)
-    has_events = any(k in u for u in trade_updates for k in ("TP HIT", "SL HIT", "BREAK-EVEN", "EXPIRED"))
+    has_events = any(k in u for u in trade_updates for k in ("TP2 HIT", "SL HIT", "PARTIAL", "BREAK-EVEN", "EXPIRED"))
+
+    maybe_post_weekly_equity(history, now)
 
     daily_locked, daily_r, _daily_losses = check_daily_loss_lock(history, today_pkt)
     open_limit = len(history["open_trades"]) >= MAX_OPEN_TRADES
@@ -781,7 +862,7 @@ def main():
         if daily_locked:
             reasons.append(f"Daily Loss Lock active ({daily_r:+.1f}R)")
         if open_limit:
-            reasons.append(f"Pehle se {len(history['open_trades'])} trade open hai (limit {MAX_OPEN_TRADES}) — nayi trade nahi")
+            reasons.append(f"Pehle se {len(history['open_trades'])} trade open hai (limit {MAX_OPEN_TRADES})")
         if not in_killzone and not is_weekend:
             reasons.append(f"Off-Killzone hour ({now.strftime('%I:%M %p PKT')}) — sirf London/NY sessions mein A+ entries li jati hain")
         if not qualified_pairs:
@@ -802,8 +883,8 @@ def main():
         chart_pair = "GOLD" if "GOLD" in market_map else next(iter(market_map))
         chart_path = generate_chart_png(chart_pair, market_map[chart_pair])
         msg = (
-            f"🔔 **GOLD & SILVER AUTO ALERT — {now_str}**\n"
-            f"💼 Account: **${ACCOUNT_BALANCE:,.0f}** | Target Risk: **${RISK_USD:,.0f}**\n"
+            f"🔔 **GOLD & SILVER A+ AUTO ALERT — {now_str}**\n"
+            f"💼 Account: **${ACCOUNT_BALANCE:,.0f}** | Target Risk: **${RISK_USD:,.0f}** | 💵 {dxy_info['label']}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"📊 **AUTO WIN/LOSS SCORECARD**\n{scorecard_text}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -811,19 +892,17 @@ def main():
             f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🛡️ **A+ Filter: `NO TRADE` (Capital Protected)**\n"
             f"• **REASON:** {' ; '.join(reasons)}\n"
-            f"• **URDU DECISION:** Abhi A+ setup mukammal nahi hai. MT5 par koi nayi trade na kholain—sirf high-probability setup ka intezar karein."
+            f"• **URDU DECISION:** Abhi A+ setup mukammal nahi hai. MT5 par koi nayi trade na kholain."
         )
         post_discord(msg, chart_path, f"📊 **{ASSETS[chart_pair]['name']} — 1H Market Structure**")
         return
 
     market_text = "\n".join(v["text"] for v in qualified_pairs.values())
     p1 = (
-        "You are an institutional Gold & Silver analyst. The Python Confluence Gate has already verified trend & pullback alignment.\n"
+        "You are an institutional Gold & Silver analyst. The Python Confluence Gate (1D+4H+1H + DXY + 15M Rejection) has verified an A+ setup.\n"
         f"Current Time: {now_str}. Account Balance: ${ACCOUNT_BALANCE:.2f} | Target Risk: ${RISK_USD:.2f}.\n"
         "Pick AT MOST ONE pair from the qualified pairs below and match its HARD CONFLUENCE GATE direction.\n"
-        "Execution is MARKET NOW at the current price (entry = Current Price). "
-        "Place SL beyond the 1H swing structure, between 1.2x and 2.5x of the 1H ATR away from the current price. "
-        f"The system will set TP automatically at 1:{TARGET_RR:g} Risk-to-Reward.\n\n"
+        "Execution is MARKET NOW at current price. Place SL beyond 1H swing structure (1.2x to 2.5x 1H ATR).\n\n"
         f"QUALIFIED MARKET DATA:\n{market_text}\n\n"
         "Return strict JSON:\n"
         '{"action": "BUY or SELL", "pair": "GOLD or SILVER", "order_type": "Market Now", '
@@ -834,13 +913,7 @@ def main():
     except Exception as e:
         log_signal(history, now_str, "AI ERROR", str(e)[:200])
         save_history(history)
-        post_discord(
-            f"🔔 **GOLD & SILVER ALERT — {now_str}**\n"
-            f"📊 **SCORECARD**\n{scorecard_text}\n"
-            f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"⚠️ A+ setup mila lekin AI service abhi available nahi (`{str(e)[:150]}`).\n"
-            f"• **URDU DECISION:** Is run mein koi trade na kholain. Agla run dobara koshish karega."
-        )
+        post_discord(f"⚠️ **Trading Alert ({now_str})**: AI service error `{str(e)[:150]}`.")
         return
 
     action = str(s1.get("action", "NO TRADE")).upper().strip()
@@ -853,27 +926,27 @@ def main():
     else:
         reject_reason = "AI ka pair/direction Confluence Gate se match nahi karta"
 
-    entry = sl = tp = None
+    entry = sl = tp1 = tp = None
     lot_str, verdict, s2, auditor = "N/A", "REJECTED", {}, "N/A"
     valid_levels = plan is not None
 
     if valid_levels:
-        entry, sl, tp = plan["entry"], plan["sl"], plan["tp"]
-        lot_str = f"`{plan['lot']:.2f}` lot *(Est. Risk: ~${plan['risk']:.1f} incl. spread | R:R 1:{plan['rr']:.1f})*"
+        entry, sl, tp1, tp = plan["entry"], plan["sl"], plan["tp1"], plan["tp"]
+        half_lot = round(plan["lot"] / 2.0, 2)
+        lot_str = f"`{plan['lot']:.2f}` lot *(50% `{half_lot:.2f}` @ TP1 +1R, baqi `{half_lot:.2f}` @ TP2 | Risk ~${plan['risk']:.1f})*"
         trade_for_audit = dict(s1)
         trade_for_audit.update({"entry": entry, "sl": sl, "tp": tp, "action": action, "pair": pair})
         p2 = (
-            "You are a strict Prop-Firm Risk Manager auditing a Gold/Silver setup. "
-            f"Reject if SL < 1.1x 1H ATR or R:R < {TARGET_RR * 0.9:.1f}, or if the trade direction fights the higher-timeframe trend.\n"
+            "You are a strict Prop-Firm Risk Manager auditing an A+ Gold/Silver setup. "
+            f"Reject if SL < 1.1x 1H ATR or if trade fights DXY/higher-timeframe trend.\n"
             f"DATA:\n{market_text}\nPROPOSAL:\n{json.dumps(trade_for_audit)}\n"
             'Return strict JSON: {"verdict": "APPROVED or REJECTED", "confidence": "1-10", "risk_warning": "1 short line", "urdu_decision": "2 lines in Roman Urdu"}'
         )
         try:
             s2, auditor = ask_auditor_json(p2, exclude_groq_model=s1_model)
             verdict = str(s2.get("verdict", "REJECTED")).upper().strip()
-        except Exception as e:
-            s2, auditor, verdict = {}, "Auditor unavailable", "REJECTED (Auditor available nahi)"
-            print("Auditor error:", e)
+        except Exception:
+            s2, auditor, verdict = {}, "Auditor unavailable", "REJECTED (Auditor unavailable)"
     else:
         action = "NO TRADE"
         verdict = f"REJECTED ({reject_reason})"
@@ -887,9 +960,7 @@ def main():
                 "id": now.strftime("%Y-%m-%d_%H%M"), "time_pkt": now_str, "ts": now_ts,
                 "pair": pair, "action": action, "entry": entry, "sl": sl, "tp": tp, "rr": plan["rr"], "be_alerted": False,
             })
-            tracked_note = "\n📌 *A+ Signal Auto-Tracker mein save ho gaya — +1R par Break-Even (0R) aur TP/SL khud update hoga.*"
-        else:
-            tracked_note = f"\nℹ️ *Pehle se trade open hai, is liye nayi trade track nahi ki gayi.*"
+            tracked_note = "\n📌 *Signal Auto-Tracker mein save ho gaya — +1R par 50% Partial Profit & Break-Even alert khud aayega.*"
     elif valid_levels:
         tracked_note = "\n⛔ *Auditor ne approve nahi kiya — trade na kholain.*"
 
@@ -901,9 +972,9 @@ def main():
     d = ASSETS[pair]["digits"] if pair in ASSETS else 2
     if valid_levels:
         plan_block = (
-            f"📈 **A+ Trade Plan (Confluence Verified)**\n"
+            f"📈 **A+ Trade Plan (Confluence + DXY + 15M Verified)**\n"
             f"• **ACTION:** `{action}` | **PAIR:** `{pair}` | **ORDER:** Market Now\n"
-            f"• **ENTRY:** `{fmt(entry, d)}` | **SL:** `{fmt(sl, d)}` | **TP:** `{fmt(tp, d)}`\n"
+            f"• **ENTRY:** `{fmt(entry, d)}` | **SL:** `{fmt(sl, d)}` | **TP1 (50% @ +1R):** `{fmt(tp1, d)}` | **TP2 (Runner):** `{fmt(tp, d)}`\n"
             f"• **VERIFIED LOT SIZE:** {lot_str}\n"
             f"• **WHY:** {s1.get('why', '')}\n"
             f"• **URDU STEPS:** {s1.get('urdu_instruction', '')}\n\n"
@@ -921,7 +992,7 @@ def main():
 
     msg = (
         f"🔔 **GOLD & SILVER A+ AUTO ALERT — {now_str}**\n"
-        f"💼 Account: **${ACCOUNT_BALANCE:,.0f}** | Target Risk: **${RISK_USD:,.0f}**\n"
+        f"💼 Account: **${ACCOUNT_BALANCE:,.0f}** | Target Risk: **${RISK_USD:,.0f}** | 💵 {dxy_info['label']}\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"📊 **AUTO WIN/LOSS SCORECARD**\n{scorecard_text}\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -929,7 +1000,7 @@ def main():
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"{plan_block}"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"⚠️ *+1R profit aate hi SL ko Entry par shift kar dein taake trade Risk-Free ho jaye. Yeh financial advice nahi hai.*"
+        f"⚠️ *TP1 (+1R) par 50% lot close karein aur baqi ka SL Entry par rakh dein.*"
     )
     post_discord(msg, chart_path, f"📊 **{ASSETS[chart_pair]['name']} — 1H A+ Setup Chart**")
 
