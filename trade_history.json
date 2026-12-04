@@ -146,9 +146,14 @@
       "time": "Sat 05 Dec 2026 \u2014 02:06 AM PKT",
       "decision": "NO TRADE",
       "detail": "Weekend \u2014 market band hai ; GOLD: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:BULLISH) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:BULLISH) \u2014 A+ alignment nahi hai."
+    },
+    {
+      "time": "Sat 05 Dec 2026 \u2014 04:59 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Weekend \u2014 market band hai ; GOLD: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:BULLISH) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:BULLISH) \u2014 A+ alignment nahi hai."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1796418387
+    "last_no_trade_ts": 1796428763
   }
 }
