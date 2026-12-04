@@ -1,25 +1,12 @@
 {
   "stats": {
     "wins": 3,
-    "losses": 4,
+    "losses": 5,
     "expired": 0,
-    "net_r": 3.19,
+    "net_r": 2.19,
     "be": 0
   },
-  "open_trades": [
-    {
-      "id": "2026-12-03_2014",
-      "time_pkt": "Thu 03 Dec 2026 \u2014 08:14 PM PKT",
-      "ts": 1796310878,
-      "pair": "SILVER",
-      "action": "BUY",
-      "entry": 46.38,
-      "sl": 45.5,
-      "tp": 48.15,
-      "rr": 2.01,
-      "be_alerted": false
-    }
-  ],
+  "open_trades": [],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
@@ -116,6 +103,22 @@
       "r_result": -1.0,
       "closed_ts": 1796209601,
       "closed_date_pkt": "2026-12-02"
+    },
+    {
+      "id": "2026-12-03_2014",
+      "time_pkt": "Thu 03 Dec 2026 \u2014 08:14 PM PKT",
+      "ts": 1796310878,
+      "pair": "SILVER",
+      "action": "BUY",
+      "entry": 46.38,
+      "sl": 45.5,
+      "tp": 48.15,
+      "rr": 2.01,
+      "be_alerted": false,
+      "result": "LOSS (-1.0R)",
+      "r_result": -1.0,
+      "closed_ts": 1796383026,
+      "closed_date_pkt": "2026-12-04"
     }
   ],
   "signal_log": [
@@ -128,9 +131,14 @@
       "time": "Fri 04 Dec 2026 \u2014 02:50 AM PKT",
       "decision": "NO TRADE",
       "detail": "Pehle se 1 trade open hai (limit 1) \u2014 nayi trade nahi ; Off-Killzone hour (02:50 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Timeframe conflict (1D:BEARISH | 4H:BULLISH | 1H:BULLISH) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:BULLIS"
+    },
+    {
+      "time": "Fri 04 Dec 2026 \u2014 04:17 PM PKT",
+      "decision": "NO TRADE",
+      "detail": "GOLD: Timeframe conflict (1D:BEARISH | 4H:RANGING | 1H:BEARISH) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:BEARISH | 4H:RANGING | 1H:BEARISH) \u2014 A+ alignment nahi hai."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1796334608
+    "last_no_trade_ts": 1796383026
   }
 }
