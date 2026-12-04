@@ -100,15 +100,109 @@ def cleanup_expired_gifts(now_ts):
             try:
                 with open(meta_file, "r", encoding="utf-8") as f:
                     meta = json.load(f)
+                if meta.get("is_demo"):
+                    continue
                 if now_ts > int(meta.get("expires_ts", now_ts + 86400)):
                     shutil.rmtree(gdir, ignore_errors=True)
             except Exception:
                 pass
 
 
-def ensure_portfolio_index():
+def generate_ai_letter(names, occasion, lang_mode):
+    mode = (lang_mode or "").strip().lower()
+    is_urdu = "urdu" in mode
+    fallback = (
+        f"پیارے {names}،\n{occasion} کے اس خوبصورت موقع پر دل کی گہرائیوں سے ڈھیروں دعائیں اور مبارکباد! "
+        "اللہ تعالیٰ آپ کی زندگی کو ہمیشہ خوشیوں، صحت اور کامیابیوں سے روشن رکھے۔ آمین ✨"
+        if is_urdu else
+        f"On this wonderful occasion of {occasion}, wishing you endless happiness, blessings, and unforgettable memories. "
+        "May every step ahead bring new joy and success to your life!"
+    )
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        return fallback
+
+    lang_prompt = (
+        "Write a deeply touching, poetic 3-4 line keepsake message in graceful Urdu script (اردو) with warm blessings."
+        if is_urdu else
+        "Write a heartfelt, warm, memorable 3-4 line keepsake message in elegant English."
+    )
+    try:
+        r = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": "llama-3.3-70b-versatile",
+                "temperature": 0.8,
+                "messages": [
+                    {"role": "system", "content": "Output ONLY the final letter body text. No titles, no quotes, no markdown."},
+                    {"role": "user", "content": f"Recipient: {names}\nOccasion: {occasion}\nTask: {lang_prompt}"},
+                ],
+            },
+            timeout=25,
+        )
+        if r.status_code == 200:
+            txt = (r.json()["choices"][0]["message"]["content"] or "").strip()
+            if txt:
+                return txt
+    except Exception as e:
+        print("AI letter fallback used:", e)
+    return fallback
+
+
+def make_demo_slide(path, bg_hex, border_hex, title, subtitle):
+    img = Image.new("RGB", (720, 960), bg_hex)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([32, 32, 688, 928], outline=border_hex, width=6)
+    draw.rectangle([50, 50, 670, 910], outline="#ffffff", width=2)
+    try:
+        f1 = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44)
+        f2 = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
+    except Exception:
+        f1 = f2 = ImageFont.load_default()
+
+    def center_txt(y, t, f, col):
+        bb = draw.textbbox((0, 0), t, font=f)
+        draw.text(((720 - (bb[2] - bb[0])) // 2, y), t, font=f, fill=col)
+
+    center_txt(360, title, f1, "#ffffff")
+    center_txt(440, subtitle, f2, border_hex)
+    center_txt(780, "BABA JI DESIGNER • LIVE PREVIEW", f2, "#cbd5e1")
+    img.save(path, format="JPEG", quality=88)
+
+
+def ensure_demos_and_portfolio(now_ts):
+    demos = [
+        ("demo-rose", "Sara & Zain", "Happy Birthday", "rose",
+         "Wishing you a day filled with love, laughter, and magical moments!",
+         ["Sweetest Memory", "Best Day Ever"]),
+        ("demo-gold", "Hamza & Ayesha", "Nikah Mubarak", "gold",
+         "May Allah bless this beautiful union with endless love, peace, and Barakah. Ameen!",
+         ["Blessed Beginning", "Forever Together"]),
+        ("demo-party", "Team Alpha", "1 Million Milestone", "party",
+         "Huge congratulations on smashing this incredible milestone! Onward and upward!",
+         ["Unstoppable Journey", "Victory Celebration"]),
+    ]
+    for slug, names, occ, tkey, msg, caps in demos:
+        gdir = os.path.join("gifts", slug)
+        os.makedirs(gdir, exist_ok=True)
+        th = THEMES[tkey]
+        p1, p2 = os.path.join(gdir, "demo1.jpg"), os.path.join(gdir, "demo2.jpg")
+        if not os.path.exists(p1):
+            make_demo_slide(p1, th["card_bg"], th["card_border"], occ, names)
+        if not os.path.exists(p2):
+            make_demo_slide(p2, th["card_bg"], th["card_border"], "CHERISHED MEMORIES", "Swipeable Keepsake Gallery")
+        html_code = build_gift_html(
+            names, occ, msg, "", "", "", "audio/mpeg", "", "video/mp4",
+            ["demo1.jpg", "demo2.jpg"], caps, tkey, 3650, now_ts + 3650 * 86400, now_ts
+        )
+        with open(os.path.join(gdir, "index.html"), "w", encoding="utf-8") as f:
+            f.write(html_code)
+        with open(os.path.join(gdir, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"names": names, "occasion": occ, "created_ts": now_ts, "expires_ts": now_ts + 3650 * 86400, "is_demo": True}, f)
+
     wa_num = re.sub(r"[^0-9]", "", os.getenv("WHATSAPP_NUMBER", ""))
-    wa_link = f"https://wa.me/{wa_num}?text=Hi!%20I%20want%20to%20order%20a%20Custom%20QR%20Gift%20Card" if wa_num else "#order"
+    wa_link = f"https://wa.me/{wa_num}?text=Hi!%20I%20want%20to%20order%20a%20Custom%20QR%20Gift%20Card" if wa_num else "#demos"
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -118,27 +212,46 @@ def ensure_portfolio_index():
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{ font-family: 'Segoe UI', system-ui, sans-serif; background: #090d16; color: #f8fafc; text-align: center; padding: 36px 18px 70px; }}
-  .wrap {{ max-width: 560px; margin: 0 auto; }}
+  .wrap {{ max-width: 620px; margin: 0 auto; }}
   .pill {{ display: inline-block; padding: 6px 16px; border-radius: 999px; background: rgba(251,191,36,0.14); border: 1px solid rgba(251,191,36,0.45); color: #fbbf24; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 14px; }}
-  h1 {{ font-size: 2.1rem; line-height: 1.2; background: linear-gradient(135deg, #fde68a, #f59e0b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 12px; }}
-  p.lead {{ color: #94a3b8; line-height: 1.6; margin-bottom: 26px; font-size: 1rem; }}
+  h1 {{ font-size: 2.15rem; line-height: 1.2; background: linear-gradient(135deg, #fde68a, #f59e0b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 12px; }}
+  p.lead {{ color: #94a3b8; line-height: 1.6; margin-bottom: 24px; font-size: 1rem; }}
+  .demo-row {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 28px; }}
+  @media (max-width: 520px) {{ .demo-row {{ grid-template-columns: 1fr; }} }}
+  .demo-btn {{
+    display: block; text-decoration: none; padding: 14px 12px; border-radius: 16px;
+    font-weight: 700; font-size: 0.9rem; border: 1px solid rgba(255,255,255,0.16); color: #fff;
+    transition: transform 0.2s;
+  }}
+  .demo-btn:hover {{ transform: translateY(-2px); }}
+  .d-rose {{ background: linear-gradient(135deg, #831843, #be185d); }}
+  .d-gold {{ background: linear-gradient(135deg, #451a03, #b45309); }}
+  .d-party {{ background: linear-gradient(135deg, #1e3a8a, #0284c7); }}
   .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: left; margin-bottom: 28px; }}
   .card {{ background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 16px; }}
   .card h3 {{ color: #fde68a; font-size: 0.95rem; margin-bottom: 6px; }}
   .card p {{ color: #9ca3af; font-size: 0.83rem; line-height: 1.45; }}
-  .cta {{ display: inline-block; background: linear-gradient(135deg, #fbbf24, #d97706); color: #090d16; font-weight: 700; padding: 14px 30px; border-radius: 999px; text-decoration: none; font-size: 1rem; box-shadow: 0 10px 25px rgba(245,158,11,0.35); }}
+  .cta {{ display: inline-block; background: linear-gradient(135deg, #fbbf24, #d97706); color: #090d16; font-weight: 700; padding: 14px 32px; border-radius: 999px; text-decoration: none; font-size: 1rem; box-shadow: 0 10px 25px rgba(245,158,11,0.35); }}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="pill">BABA JI DESIGNER • DIGITAL KEEPSAKE STUDIO</div>
   <h1>Turn Memories Into a Secret Scannable QR Gift</h1>
-  <p class="lead">Full AES-256 encrypted interactive web experiences for Birthdays, Weddings, Eid, Anniversaries &amp; Milestones—ready to print on cards, mugs, or gift boxes.</p>
+  <p class="lead">Full AES-256 encrypted interactive web experiences for Birthdays, Weddings, Eid, Anniversaries &amp; Milestones—complete with Front/Back Print Cards &amp; Stickers.</p>
+
+  <div id="demos" style="margin-bottom:10px;font-size:0.85rem;color:#fbbf24;font-weight:600;letter-spacing:1px;">TAP TO TRY LIVE INTERACTIVE DEMOS</div>
+  <div class="demo-row">
+    <a class="demo-btn d-rose" href="./gifts/demo-rose/">🎂 Rose Birthday Demo</a>
+    <a class="demo-btn d-gold" href="./gifts/demo-gold/">👑 Royal Gold Nikah Demo</a>
+    <a class="demo-btn d-party" href="./gifts/demo-party/">🏆 Party Milestone Demo</a>
+  </div>
+
   <div class="grid">
-    <div class="card"><h3>🔒 Full Media Encryption</h3><p>Photos, audio &amp; messages are AES-256 encrypted—nothing opens without your secret PIN.</p></div>
+    <div class="card"><h3>🔒 Full Media Encryption</h3><p>Photos, video clips, voice notes &amp; letters are AES-256 encrypted—nothing opens without your secret PIN.</p></div>
     <div class="card"><h3>🎂 Interactive Mini-Games</h3><p>Pop balloons, blow out the candle via phone mic, and tap the 3D gift box.</p></div>
-    <div class="card"><h3>🎵 Custom Song / Voice Note</h3><p>Embed your own encrypted voice message or favorite song alongside swipeable photo cards.</p></div>
-    <div class="card"><h3>🛡️ 45-Day Auto Privacy</h3><p>Temporary private hosting automatically deletes all files after 45 days.</p></div>
+    <div class="card"><h3>🎬 Video, Audio &amp; Captions</h3><p>Embed encrypted video clips, custom songs, and personalized captions for every photo.</p></div>
+    <div class="card"><h3>🖨️ Print-Ready Card &amp; Sticker</h3><p>Includes Front QR Card, Back PIN Card, and transparent sticker for mugs &amp; gift boxes.</p></div>
   </div>
   <a class="cta" href="{wa_link}">✨ Order Your Custom QR Gift</a>
 </div>
@@ -174,6 +287,8 @@ def parse_order_text(raw_text):
     song_url = ""
     message = ""
     theme_raw = ""
+    ai_letter_lang = ""
+    captions = []
     expiry_days = DEFAULT_EXPIRY_DAYS
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -186,6 +301,8 @@ def parse_order_text(raw_text):
         m_msg = re.match(r"^(?:message|msg|note|letter)\s*[:=\-]\s*(.+)$", ln, flags=re.IGNORECASE)
         m_thm = re.match(r"^(?:theme|style)\s*[:=\-]\s*(.+)$", ln, flags=re.IGNORECASE)
         m_days = re.match(r"^(?:days|expiry|life)\s*[:=\-]\s*(\d{1,3})$", ln, flags=re.IGNORECASE)
+        m_ai = re.match(r"^(?:ai(?:\s*letter)?)\s*[:=\-]\s*(.+)$", ln, flags=re.IGNORECASE)
+        m_cap = re.match(r"^(?:captions?|caps?)\s*[:=\-]\s*(.+)$", ln, flags=re.IGNORECASE)
 
         if m_name:
             names = m_name.group(1).strip()
@@ -200,7 +317,11 @@ def parse_order_text(raw_text):
         elif m_thm:
             theme_raw = m_thm.group(1).strip()
         elif m_days:
-            expiry_days = max(1, min(365, int(m_days.group(1))))
+            expiry_days = max(1, min(3650, int(m_days.group(1))))
+        elif m_ai:
+            ai_letter_lang = m_ai.group(1).strip()
+        elif m_cap:
+            captions = [c.strip() for c in m_cap.group(1).split("|") if c.strip()]
         elif re.fullmatch(r"\d{4,8}", ln) and not pin_code:
             pin_code = ln
         else:
@@ -225,14 +346,17 @@ def parse_order_text(raw_text):
         message = "\n".join(unmatched)
 
     if not message:
-        message = (
-            "You are truly special, deeply appreciated, and unforgettable. "
-            "Every moment shared with you is a treasure. Wishing you endless joy, "
-            "blessings, and success today and always!"
-        )
+        if ai_letter_lang:
+            message = generate_ai_letter(names or "Someone Special", occasion, ai_letter_lang)
+        else:
+            message = (
+                "You are truly special, deeply appreciated, and unforgettable. "
+                "Every moment shared with you is a treasure. Wishing you endless joy, "
+                "blessings, and success today and always!"
+            )
 
     theme_key = detect_theme(theme_raw, occasion)
-    return names.strip(), occasion.strip(), pin_code.strip(), song_url.strip(), message.strip(), theme_key, expiry_days
+    return names.strip(), occasion.strip(), pin_code.strip(), song_url.strip(), message.strip(), theme_key, expiry_days, captions
 
 
 def derive_aesgcm(pin_code):
@@ -251,28 +375,27 @@ def download_and_secure_attachments(attachments, gift_dir, aesgcm=None):
     saved_photos = []
     saved_audio = ""
     audio_mime = "audio/mpeg"
-    mime_map = {
-        ".mp3": "audio/mpeg",
-        ".m4a": "audio/mp4",
-        ".wav": "audio/wav",
-        ".ogg": "audio/ogg",
-        ".aac": "audio/aac",
-    }
+    saved_video = ""
+    video_mime = "video/mp4"
 
-    for att in (attachments or [])[:MAX_PHOTOS + 2]:
+    aud_map = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg", ".aac": "audio/aac"}
+    vid_map = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
+
+    for att in (attachments or [])[:MAX_PHOTOS + 3]:
         url = att.get("url") or ""
         fname = (att.get("filename") or "").lower()
         ctype = (att.get("content_type") or "").lower()
         size = int(att.get("size") or 0)
-        if not url or size > 25 * 1024 * 1024:
+        if not url or size > 24 * 1024 * 1024:
             continue
 
-        is_audio = ctype.startswith("audio/") or any(fname.endswith(ext) for ext in mime_map)
+        ext = os.path.splitext(fname)[1]
+        is_audio = ctype.startswith("audio/") or ext in aud_map
+        is_video = ctype.startswith("video/") or ext in vid_map
+
         if is_audio and not saved_audio:
-            ext = os.path.splitext(fname)[1]
-            if ext not in mime_map:
-                ext = ".mp3"
-            audio_mime = mime_map[ext]
+            use_ext = ext if ext in aud_map else ".mp3"
+            audio_mime = aud_map[use_ext]
             try:
                 r = requests.get(url, timeout=40)
                 if r.status_code == 200 and len(r.content) > 1000:
@@ -281,12 +404,31 @@ def download_and_secure_attachments(attachments, gift_dir, aesgcm=None):
                         with open(os.path.join(gift_dir, audio_name), "wb") as af:
                             af.write(encrypt_blob(r.content, aesgcm))
                     else:
-                        audio_name = f"voice_song{ext}"
+                        audio_name = f"voice_song{use_ext}"
                         with open(os.path.join(gift_dir, audio_name), "wb") as af:
                             af.write(r.content)
                     saved_audio = audio_name
             except Exception as e:
                 print("Audio download skip:", e)
+            continue
+
+        if is_video and not saved_video:
+            use_ext = ext if ext in vid_map else ".mp4"
+            video_mime = vid_map[use_ext]
+            try:
+                r = requests.get(url, timeout=50)
+                if r.status_code == 200 and len(r.content) > 2000:
+                    if aesgcm:
+                        video_name = f"vid_{secrets.token_hex(8)}.enc"
+                        with open(os.path.join(gift_dir, video_name), "wb") as vf:
+                            vf.write(encrypt_blob(r.content, aesgcm))
+                    else:
+                        video_name = f"clip{use_ext}"
+                        with open(os.path.join(gift_dir, video_name), "wb") as vf:
+                            vf.write(r.content)
+                    saved_video = video_name
+            except Exception as e:
+                print("Video download skip:", e)
             continue
 
         if len(saved_photos) >= MAX_PHOTOS:
@@ -315,20 +457,23 @@ def download_and_secure_attachments(attachments, gift_dir, aesgcm=None):
                 print(f"Photo retry {attempt + 1}:", e)
                 time.sleep(1.0)
 
-    return saved_photos, saved_audio, audio_mime
+    return saved_photos, saved_audio, audio_mime, saved_video, video_mime
 
 
-def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, audio_mime, photo_files, theme_key, expiry_days, expires_ts, build_ts, salt=None, aesgcm=None):
+def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, audio_mime, video_file, video_mime, photo_files, captions, theme_key, expiry_days, expires_ts, build_ts, salt=None, aesgcm=None):
     th = THEMES[theme_key]
     secret_obj = {
         "message": message,
         "photos": photo_files,
+        "captions": captions,
         "song": song_url,
         "audio_file": audio_file,
         "audio_mime": audio_mime,
+        "video_file": video_file,
+        "video_mime": video_mime,
     }
     if pin_code and salt is not None and aesgcm is not None:
-        raw_bytes = json.dumps(secret_obj).encode("utf-8")
+        raw_bytes = json.dumps(secret_obj, ensure_ascii=False).encode("utf-8")
         iv = os.urandom(12)
         ct = aesgcm.encrypt(iv, raw_bytes, None)
         sec_block = {
@@ -348,7 +493,7 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, au
         "expires_ts": expires_ts,
         "v": build_ts,
         **sec_block,
-    })
+    }, ensure_ascii=False).replace("</", "<\\/")
 
     w0, w1, w2, w3 = th["words"]
     t0, t1, t2, t3, t4 = th["tags"]
@@ -455,8 +600,8 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, au
     width: 100%; max-width: 330px; background: #fff; padding: 14px 14px 22px; border-radius: 16px;
     box-shadow: 0 18px 38px rgba(0,0,0,0.28); margin: 10px auto; touch-action: pan-y;
   }}
-  .polaroid img {{ width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; }}
-  .polaroid-cap {{ font-family: 'Playfair Display', serif; font-style: italic; font-size: 1.25rem; color: #111827; margin-top: 12px; }}
+  .polaroid img, .polaroid video {{ width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: #000; }}
+  .polaroid-cap {{ font-family: 'Playfair Display', serif; font-style: italic; font-size: 1.2rem; color: #111827; margin-top: 12px; }}
   .nav-row {{ display: flex; gap: 12px; justify-content: center; margin-top: 12px; }}
   .env-card {{
     width: 280px; height: 185px; background: linear-gradient(145deg, #fff, #f3f4f6);
@@ -468,7 +613,7 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, au
     display: none; width: 100%; background: #fffdf9; border: 1.5px solid {th['accent']}; border-radius: 18px;
     padding: 22px 18px; text-align: left; box-shadow: 0 16px 36px rgba(0,0,0,0.25);
     font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 1.05rem;
-    line-height: 1.75; color: #1f2937; min-height: 240px;
+    line-height: 1.8; color: #1f2937; min-height: 240px;
   }}
   .letter-sheet.open {{ display: block; }}
   .gift-box {{ font-size: 110px; cursor: pointer; user-select: none; margin: 14px 0; }}
@@ -579,12 +724,13 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, au
   <p class="sub-text" style="margin-bottom:6px;">(Swipe left or right)</p>
   <div class="polaroid" id="polaroidCard">
     <img id="slideImg" alt="Memory" />
+    <video id="slideVid" controls playsinline style="display:none;"></video>
     <div class="polaroid-cap" id="slideCap"></div>
   </div>
   <div class="nav-row">
-    <button class="pill-btn" onclick="movePhoto(-1)">◀ Prev</button>
-    <span class="pill-btn" id="photoIdxLabel">1 / 1</span>
-    <button class="pill-btn" onclick="movePhoto(1)">Next ▶</button>
+    <button class="pill-btn" onclick="moveSlide(-1)">◀ Prev</button>
+    <span class="pill-btn" id="slideIdxLabel">1 / 1</span>
+    <button class="pill-btn" onclick="moveSlide(1)">Next ▶</button>
   </div>
   <button class="cta-btn" onclick="goStep(6)">Open Secret Message →</button>
 </div>
@@ -619,15 +765,14 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, au
 
 <script>
 const DATA = {cfg};
-let PAYLOAD = {{ message: '', photos: [], song: '', audio_file: '', audio_mime: 'audio/mpeg' }};
-let DECRYPTED_PHOTOS = [];
+let PAYLOAD = {{ message: '', photos: [], captions: [], song: '', audio_file: '', audio_mime: 'audio/mpeg', video_file: '', video_mime: 'video/mp4' }};
+let SLIDES = [];
 let DECRYPTED_AUDIO_URL = '';
-let curStep = 1, poppedCount = 0, photoIdx = 0, giftTaps = 0, enteredPin = '';
+let curStep = 1, poppedCount = 0, slideIdx = 0, giftTaps = 0, enteredPin = '';
 
 document.getElementById('welcomeTitle').textContent = DATA.occasion + ', ' + DATA.names;
 document.getElementById('candleTitle').textContent = 'Make a wish, ' + DATA.names;
 document.getElementById('bouquetOccTag').textContent = DATA.occasion + ' ' + DATA.names;
-document.getElementById('slideCap').textContent = DATA.occasion;
 document.getElementById('finalWishLine').textContent = 'Once again, ' + DATA.occasion + ' ' + DATA.names + '!';
 
 const pinBoxesEl = document.getElementById('pinBoxes');
@@ -678,11 +823,21 @@ async function verifyPin() {{
     const plainBuf = await window.crypto.subtle.decrypt({{ name: 'AES-GCM', iv: b64ToBuf(DATA.iv) }}, aesKey, b64ToBuf(DATA.ct));
     PAYLOAD = JSON.parse(new TextDecoder().decode(plainBuf));
 
-    subEl.textContent = '🔓 Decrypting private photos & audio...';
+    subEl.textContent = '🔓 Decrypting private photos, video & audio...';
     const rawPhotos = PAYLOAD.photos || [];
-    DECRYPTED_PHOTOS = await Promise.all(
+    const caps = PAYLOAD.captions || [];
+    const photoUrls = await Promise.all(
       rawPhotos.map(f => DATA.media_encrypted ? decryptEncAsset(f, 'image/jpeg', aesKey) : Promise.resolve(f + '?v=' + (DATA.v || '1')))
     );
+    SLIDES = photoUrls.map((u, idx) => ({{ type: 'img', url: u, cap: caps[idx] || DATA.occasion }}));
+
+    if (PAYLOAD.video_file) {{
+      const vUrl = DATA.media_encrypted
+        ? await decryptEncAsset(PAYLOAD.video_file, PAYLOAD.video_mime || 'video/mp4', aesKey)
+        : (PAYLOAD.video_file + '?v=' + (DATA.v || '1'));
+      SLIDES.push({{ type: 'vid', url: vUrl, cap: caps[photoUrls.length] || (DATA.occasion + ' Video') }});
+    }}
+
     if (PAYLOAD.audio_file) {{
       DECRYPTED_AUDIO_URL = DATA.media_encrypted
         ? await decryptEncAsset(PAYLOAD.audio_file, PAYLOAD.audio_mime || 'audio/mpeg', aesKey)
@@ -716,13 +871,17 @@ if (DATA.expires_ts && (Date.now() / 1000) > DATA.expires_ts) document.getElemen
 else if (DATA.encrypted) document.getElementById('lockScreen').style.display = 'flex';
 else {{
   PAYLOAD = DATA.payload || PAYLOAD;
-  DECRYPTED_PHOTOS = (PAYLOAD.photos || []).map(f => f + '?v=' + (DATA.v || '1'));
+  const caps = PAYLOAD.captions || [];
+  SLIDES = (PAYLOAD.photos || []).map((f, idx) => ({{ type: 'img', url: f + '?v=' + (DATA.v || '1'), cap: caps[idx] || DATA.occasion }}));
+  if (PAYLOAD.video_file) SLIDES.push({{ type: 'vid', url: PAYLOAD.video_file + '?v=' + (DATA.v || '1'), cap: caps[SLIDES.length] || (DATA.occasion + ' Video') }});
   if (PAYLOAD.audio_file) DECRYPTED_AUDIO_URL = PAYLOAD.audio_file + '?v=' + (DATA.v || '1');
   initUnlocked();
 }}
 
 function goStep(n) {{
-  if (n === 5 && !DECRYPTED_PHOTOS.length) n = 6;
+  const vidEl = document.getElementById('slideVid');
+  if (vidEl && !vidEl.paused) vidEl.pause();
+  if (n === 5 && !SLIDES.length) n = 6;
   curStep = n;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('step' + n).classList.add('active');
@@ -730,14 +889,14 @@ function goStep(n) {{
   const sc = document.getElementById('stepCounter');
   if (n === 2) {{ sc.style.display = 'inline-block'; sc.textContent = poppedCount + '/4 Popped'; }}
   else sc.style.display = 'none';
-  if (n === 5) renderPhoto();
+  if (n === 5) renderSlide();
   window.scrollTo(0, 0);
 }}
 
 function prevStep() {{
   if (curStep <= 1) return;
   let prev = curStep - 1;
-  if (prev === 5 && !DECRYPTED_PHOTOS.length) prev = 4;
+  if (prev === 5 && !SLIDES.length) prev = 4;
   goStep(prev);
 }}
 
@@ -780,20 +939,33 @@ async function startMicBlow() {{
   }} catch (e) {{ blowOutCandle(); }}
 }}
 
-function renderPhoto() {{
-  if (!DECRYPTED_PHOTOS.length) return;
-  photoIdx = (photoIdx + DECRYPTED_PHOTOS.length) % DECRYPTED_PHOTOS.length;
-  document.getElementById('slideImg').src = DECRYPTED_PHOTOS[photoIdx];
-  document.getElementById('photoIdxLabel').textContent = (photoIdx + 1) + ' / ' + DECRYPTED_PHOTOS.length;
+function renderSlide() {{
+  if (!SLIDES.length) return;
+  slideIdx = (slideIdx + SLIDES.length) % SLIDES.length;
+  const item = SLIDES[slideIdx];
+  const imgEl = document.getElementById('slideImg');
+  const vidEl = document.getElementById('slideVid');
+  if (item.type === 'vid') {{
+    imgEl.style.display = 'none';
+    vidEl.style.display = 'block';
+    vidEl.src = item.url;
+  }} else {{
+    if (!vidEl.paused) vidEl.pause();
+    vidEl.style.display = 'none';
+    imgEl.style.display = 'block';
+    imgEl.src = item.url;
+  }}
+  document.getElementById('slideCap').textContent = item.cap;
+  document.getElementById('slideIdxLabel').textContent = (slideIdx + 1) + ' / ' + SLIDES.length;
 }}
-function movePhoto(dir) {{ photoIdx += dir; renderPhoto(); }}
+function moveSlide(dir) {{ slideIdx += dir; renderSlide(); }}
 
 let touchX = 0;
 const pCard = document.getElementById('polaroidCard');
 pCard.addEventListener('touchstart', e => {{ touchX = e.changedTouches[0].screenX; }});
 pCard.addEventListener('touchend', e => {{
   const dx = e.changedTouches[0].screenX - touchX;
-  if (Math.abs(dx) > 35) movePhoto(dx < 0 ? 1 : -1);
+  if (Math.abs(dx) > 35) moveSlide(dx < 0 ? 1 : -1);
 }});
 
 let letterOpened = false;
@@ -809,7 +981,7 @@ function openLetter() {{
     target.textContent += fullText.charAt(i);
     i++;
     if (i >= fullText.length) {{ clearInterval(iv); document.getElementById('letterNext').style.display = 'inline-block'; }}
-  }}, 26);
+  }}, 24);
 }}
 
 function tapGift() {{
@@ -823,7 +995,7 @@ function tapGift() {{
 }}
 
 function replayAll() {{
-  poppedCount = 0; candleOut = false; photoIdx = 0; giftTaps = 0; letterOpened = false;
+  poppedCount = 0; candleOut = false; slideIdx = 0; giftTaps = 0; letterOpened = false;
   document.querySelectorAll('.balloon-slot').forEach(b => b.classList.remove('popped'));
   document.getElementById('balloonNext').style.display = 'none';
   document.getElementById('candleFlame').style.display = 'block';
@@ -931,10 +1103,11 @@ def make_badge_qr(live_url, fill_hex, badge_char, size_px=520):
     return qr_img
 
 
-def make_luxury_qr_card_and_sticker(live_url, names, occasion, has_pin, theme_key, out_card_png, out_sticker_png):
+def make_luxury_qr_pack(live_url, names, occasion, has_pin, theme_key, expiry_days, out_front_png, out_back_png, out_sticker_png):
     th = THEMES[theme_key]
     qr_rgba = make_badge_qr(live_url, th["card_bg"], th["badge_char"], 520)
 
+    # 1. Transparent Sticker PNG
     sticker = Image.new("RGBA", (620, 620), (0, 0, 0, 0))
     s_draw = ImageDraw.Draw(sticker)
     s_draw.rounded_rectangle([14, 14, 606, 606], radius=42, fill="#ffffff", outline=th["card_border"], width=10)
@@ -942,38 +1115,55 @@ def make_luxury_qr_card_and_sticker(live_url, names, occasion, has_pin, theme_ke
     sticker.save(out_sticker_png)
 
     W, H = 900, 1350
-    card = Image.new("RGB", (W, H), th["card_bg"])
-    draw = ImageDraw.Draw(card)
-    draw.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
-    draw.rectangle([44, 44, W - 44, H - 44], outline="#ffffff", width=2)
     try:
         f_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44)
-        f_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
-        f_sm = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 26)
+        f_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 32)
+        f_sm = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 25)
     except Exception:
         f_title = f_sub = f_sm = ImageFont.load_default()
 
-    def draw_centered(y, text, font, fill):
-        bbox = draw.textbbox((0, 0), text, font=font)
-        tw = bbox[2] - bbox[0]
-        draw.text(((W - tw) // 2, y), text, font=font, fill=fill)
+    def draw_centered(draw_obj, y, text, font, fill):
+        bbox = draw_obj.textbbox((0, 0), text, font=font)
+        draw_obj.text(((W - (bbox[2] - bbox[0])) // 2, y), text, font=font, fill=fill)
 
-    draw_centered(110, "A SECRET INTERACTIVE GIFT", f_sm, th["card_border"])
-    draw_centered(175, occasion.upper()[:30], f_title, "#ffffff")
-    draw_centered(250, f"For: {names[:32]}", f_sub, th["card_border"])
+    # 2. Front Card PNG
+    front = Image.new("RGB", (W, H), th["card_bg"])
+    fd = ImageDraw.Draw(front)
+    fd.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
+    fd.rectangle([44, 44, W - 44, H - 44], outline="#ffffff", width=2)
+
+    draw_centered(fd, 110, "A SECRET INTERACTIVE GIFT", f_sm, th["card_border"])
+    draw_centered(fd, 175, occasion.upper()[:30], f_title, "#ffffff")
+    draw_centered(fd, 250, f"For: {names[:32]}", f_sub, th["card_border"])
 
     qx, qy = (W - 520) // 2, 360
-    draw.rectangle([qx - 22, qy - 22, qx + 542, qy + 542], fill="#ffffff", outline=th["card_border"], width=8)
-    card.paste(qr_rgba.convert("RGB"), (qx, qy))
+    fd.rectangle([qx - 22, qy - 22, qx + 542, qy + 542], fill="#ffffff", outline=th["card_border"], width=8)
+    front.paste(qr_rgba.convert("RGB"), (qx, qy))
 
-    draw_centered(960, "Scan with Phone Camera to Open", f_sub, "#ffffff")
-    if has_pin:
-        draw_centered(1030, "Protected with Private Passcode", f_sub, th["card_border"])
-    else:
-        draw_centered(1030, "Interactive Surprise & Memories Inside", f_sm, "#e2e8f0")
+    draw_centered(fd, 960, "Scan with Phone Camera to Open", f_sub, "#ffffff")
+    draw_centered(fd, 1030, "Protected with Private Passcode" if has_pin else "Interactive Surprise & Memories Inside", f_sub, th["card_border"])
+    draw_centered(fd, 1220, "BABA JI DESIGNER • Private Keepsake Edition", f_sm, "#94a3b8")
+    front.save(out_front_png)
 
-    draw_centered(1220, "BABA JI DESIGNER • Private Keepsake Edition", f_sm, "#94a3b8")
-    card.save(out_card_png)
+    # 3. Matching Back-Side Card PNG (for Gift Shops & Mug Printers)
+    back = Image.new("RGB", (W, H), th["card_bg"])
+    bd = ImageDraw.Draw(back)
+    bd.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
+    bd.rectangle([44, 44, W - 44, H - 44], outline="#ffffff", width=2)
+
+    draw_centered(bd, 140, "HOW TO UNLOCK YOUR SURPRISE", f_title, th["card_border"])
+    draw_centered(bd, 270, "1. Open your phone camera & scan the QR code", f_sm, "#ffffff")
+    draw_centered(bd, 330, "2. Enter your secret passcode on the lock screen", f_sm, "#ffffff")
+    draw_centered(bd, 390, "3. Turn up volume & enjoy the experience!", f_sm, "#ffffff")
+
+    bd.rounded_rectangle([140, 510, W - 140, 740], radius=28, fill="#ffffff", outline=th["card_border"], width=6)
+    draw_centered(bd, 550, "SECRET PASSCODE", f_sub, th["card_bg"])
+    draw_centered(bd, 645, "[   ____   ____   ____   ____   ]", f_title, "#64748b")
+
+    draw_centered(bd, 840, f"To: {names[:32]}", f_sub, "#ffffff")
+    draw_centered(bd, 900, f"Active Hosting Validity: {expiry_days} Days", f_sm, th["card_border"])
+    draw_centered(bd, 1210, "CRAFTED BY BABA JI DESIGNER", f_sub, th["card_border"])
+    back.save(out_back_png)
 
 
 def discord_headers(token):
@@ -1017,6 +1207,59 @@ def send_reply_to_discord(token, channel_id, reply_to_id, caption, png_paths=Non
         requests.post(url, headers=discord_headers(token), json=payload, timeout=20)
 
 
+def handle_admin_command(content, token, channel_id, mid, now_ts, owner, repo):
+    cmd = content.strip()
+    if cmd.lower() == "!list":
+        rows = []
+        if os.path.exists("gifts"):
+            for folder in sorted(os.listdir("gifts")):
+                meta_p = os.path.join("gifts", folder, "meta.json")
+                if os.path.exists(meta_p):
+                    try:
+                        with open(meta_p, "r", encoding="utf-8") as f:
+                            m = json.load(f)
+                        if m.get("is_demo"):
+                            continue
+                        rem_days = max(0, int((int(m.get("expires_ts", now_ts)) - now_ts) / 86400))
+                        rows.append(f"• `{folder}` — **{m.get('names', '')}** ({m.get('occasion', '')}) | `{rem_days}` din baqi")
+                    except Exception:
+                        pass
+        reply = "📋 **Active Client QR Gifts:**\n" + ("\n".join(rows) if rows else "*Abhi koi active client QR nahi hai.*")
+        send_reply_to_discord(token, channel_id, mid, reply)
+        react_done(token, channel_id, mid)
+        return True
+
+    m_del = re.match(r"^!delete\s+([a-zA-Z0-9\-_]+)$", cmd, flags=re.IGNORECASE)
+    if m_del:
+        slug = m_del.group(1)
+        gdir = os.path.join("gifts", slug)
+        if os.path.isdir(gdir) and not slug.startswith("demo-"):
+            shutil.rmtree(gdir, ignore_errors=True)
+            send_reply_to_discord(token, channel_id, mid, f"🗑️ **Deleted:** `gifts/{slug}` aur is ki tamam files hamesha ke liye delete kar di gayin.")
+        else:
+            send_reply_to_discord(token, channel_id, mid, f"⚠️ Slug `{slug}` nahi mila (ya demo folder hai).")
+        react_done(token, channel_id, mid)
+        return True
+
+    m_ext = re.match(r"^!extend\s+([a-zA-Z0-9\-_]+)\s+(\d{1,4})$", cmd, flags=re.IGNORECASE)
+    if m_ext:
+        slug, add_days = m_ext.group(1), int(m_ext.group(2))
+        meta_p = os.path.join("gifts", slug, "meta.json")
+        if os.path.exists(meta_p):
+            with open(meta_p, "r", encoding="utf-8") as f:
+                m = json.load(f)
+            m["expires_ts"] = now_ts + add_days * 86400
+            with open(meta_p, "w", encoding="utf-8") as f:
+                json.dump(m, f)
+            send_reply_to_discord(token, channel_id, mid, f"⏳ **Extended:** `{slug}` ki validity ab aaj se **{add_days} din** tak barha di gayi hai.")
+        else:
+            send_reply_to_discord(token, channel_id, mid, f"⚠️ Slug `{slug}` nahi mila.")
+        react_done(token, channel_id, mid)
+        return True
+
+    return False
+
+
 def main():
     token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
     channel_id = os.getenv("QR_ORDERS_CHANNEL_ID", "").strip()
@@ -1028,7 +1271,7 @@ def main():
 
     gh_repo = (os.getenv("GITHUB_REPOSITORY") or "").strip()
     owner, repo = gh_repo.split("/", 1) if "/" in gh_repo else ("tiktokAgent", "auto_empires")
-    ensure_portfolio_index()
+    ensure_demos_and_portfolio(now_ts)
 
     r = requests.get(
         f"https://discord.com/api/v10/channels/{channel_id}/messages?limit=20",
@@ -1056,7 +1299,11 @@ def main():
             processed.append(mid)
             continue
 
-        names, occasion, pin_code, song_url, message, theme_key, expiry_days = parse_order_text(content)
+        if content.startswith("!") and handle_admin_command(content, token, channel_id, mid, now_ts, owner, repo):
+            processed.append(mid)
+            continue
+
+        names, occasion, pin_code, song_url, message, theme_key, expiry_days, captions = parse_order_text(content)
         if not names:
             names = "Someone Special"
 
@@ -1066,20 +1313,20 @@ def main():
         os.makedirs(gift_dir, exist_ok=True)
 
         salt, aesgcm = derive_aesgcm(pin_code) if pin_code else (None, None)
-        photo_files, audio_file, audio_mime = download_and_secure_attachments(attachments, gift_dir, aesgcm)
+        photo_files, audio_file, audio_mime, video_file, video_mime = download_and_secure_attachments(attachments, gift_dir, aesgcm)
 
-        if not photo_files and "no photo" not in content.lower():
+        if not photo_files and not video_file and "no photo" not in content.lower():
             shutil.rmtree(gift_dir, ignore_errors=True)
             send_reply_to_discord(
                 token, channel_id, mid,
-                "⚠️ **Koi photo attach nahi hui!** Tasveerein (aur optional MP3 song/voice note) ek hi message mein bhej dein."
+                "⚠️ **Koi photo ya video attach nahi hui!** Tasveerein / short MP4 video (aur optional MP3 song) ek hi message mein bhej dein."
             )
             processed.append(mid)
             continue
 
         html_code = build_gift_html(
             names, occasion, message, pin_code, song_url, audio_file, audio_mime,
-            photo_files, theme_key, expiry_days, expires_ts, now_ts, salt, aesgcm
+            video_file, video_mime, photo_files, captions, theme_key, expiry_days, expires_ts, now_ts, salt, aesgcm
         )
         with open(os.path.join(gift_dir, "index.html"), "w", encoding="utf-8") as f:
             f.write(html_code)
@@ -1087,20 +1334,25 @@ def main():
             json.dump({"names": names, "occasion": occasion, "created_ts": now_ts, "expires_ts": expires_ts}, f)
 
         live_url = f"https://{owner.lower()}.github.io/{repo}/gifts/{slug}/"
-        card_png = f"QR_Card_{slug}.png"
+        front_png = f"QR_Front_{slug}.png"
+        back_png = f"QR_Back_{slug}.png"
         sticker_png = f"QR_Sticker_{slug}.png"
-        make_luxury_qr_card_and_sticker(live_url, names, occasion, bool(pin_code), theme_key, card_png, sticker_png)
+        make_luxury_qr_pack(live_url, names, occasion, bool(pin_code), theme_key, expiry_days, front_png, back_png, sticker_png)
 
-        sec_note = f"Full AES-256 Encrypted Media & Text (PIN: `{pin_code}` — card par hidden hai)" if pin_code else "Open Link (No Passcode)"
-        audio_note = "Encrypted Custom Audio" if audio_file else "Built-in Piano Melody"
+        sec_note = f"Full AES-256 Encrypted Media & Text (PIN: `{pin_code}`)" if pin_code else "Open Link (No Passcode)"
+        media_parts = [f"{len(photo_files)} Photos"]
+        if video_file:
+            media_parts.append("1 Encrypted Video")
+        if audio_file:
+            media_parts.append("1 Custom Audio")
         caption = (
-            f"🎁 **ENCRYPTED QR GIFT PACK READY (Card + Print Sticker)!**\n"
-            f"• **For:** `{names}` | **Occasion:** `{occasion}` | **Theme:** `{theme_key.upper()}`\n"
-            f"• **Media:** `{len(photo_files)}` Encrypted Photos + `{audio_note}` | **Validity:** `{expiry_days} Days`\n"
+            f"🎁 **COMMERCIAL QR GIFT PACK READY (Front + Back Card + Sticker)!**\n"
+            f"• **Slug:** `{slug}` | **For:** `{names}` | **Theme:** `{theme_key.upper()}`\n"
+            f"• **Media:** `{' + '.join(media_parts)}` | **Validity:** `{expiry_days} Days`\n"
             f"• **Privacy:** `{sec_note}`\n"
             f"• **Live Link:** {live_url}"
         )
-        send_reply_to_discord(token, channel_id, mid, caption, [card_png, sticker_png])
+        send_reply_to_discord(token, channel_id, mid, caption, [front_png, back_png, sticker_png])
         react_done(token, channel_id, mid)
 
         processed.append(mid)
