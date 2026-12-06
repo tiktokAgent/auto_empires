@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 PROCESSED_FILE = "processed_qr_orders.json"
 DEFAULT_EXPIRY_DAYS = 45
 MAX_PHOTOS = 15
+CUSTOM_BASE_URL = "https://babajidesigner.pages.dev"
 
 THEMES = {
     "rose": {
@@ -1145,7 +1146,7 @@ def make_luxury_qr_pack(live_url, names, occasion, has_pin, theme_key, expiry_da
     draw_centered(fd, 1220, "BABA JI DESIGNER • Private Keepsake Edition", f_sm, "#94a3b8")
     front.save(out_front_png)
 
-    # 3. Matching Back-Side Card PNG (for Gift Shops & Mug Printers)
+    # 3. Matching Back-Side Card PNG
     back = Image.new("RGB", (W, H), th["card_bg"])
     bd = ImageDraw.Draw(back)
     bd.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
@@ -1207,7 +1208,7 @@ def send_reply_to_discord(token, channel_id, reply_to_id, caption, png_paths=Non
         requests.post(url, headers=discord_headers(token), json=payload, timeout=20)
 
 
-def handle_admin_command(content, token, channel_id, mid, now_ts, owner, repo):
+def handle_admin_command(content, token, channel_id, mid, now_ts, base_url):
     cmd = content.strip()
     if cmd.lower() == "!list":
         rows = []
@@ -1221,7 +1222,7 @@ def handle_admin_command(content, token, channel_id, mid, now_ts, owner, repo):
                         if m.get("is_demo"):
                             continue
                         rem_days = max(0, int((int(m.get("expires_ts", now_ts)) - now_ts) / 86400))
-                        rows.append(f"• `{folder}` — **{m.get('names', '')}** ({m.get('occasion', '')}) | `{rem_days}` din baqi")
+                        rows.append(f"• `{folder}` — **{m.get('names', '')}** (`{rem_days}` din baqi) → {base_url}/gifts/{folder}/")
                     except Exception:
                         pass
         reply = "📋 **Active Client QR Gifts:**\n" + ("\n".join(rows) if rows else "*Abhi koi active client QR nahi hai.*")
@@ -1271,6 +1272,7 @@ def main():
 
     gh_repo = (os.getenv("GITHUB_REPOSITORY") or "").strip()
     owner, repo = gh_repo.split("/", 1) if "/" in gh_repo else ("tiktokAgent", "auto_empires")
+    base_url = (os.getenv("QR_BASE_URL") or CUSTOM_BASE_URL or f"https://{owner.lower()}.github.io/{repo}").strip().rstrip("/")
     ensure_demos_and_portfolio(now_ts)
 
     r = requests.get(
@@ -1299,7 +1301,7 @@ def main():
             processed.append(mid)
             continue
 
-        if content.startswith("!") and handle_admin_command(content, token, channel_id, mid, now_ts, owner, repo):
+        if content.startswith("!") and handle_admin_command(content, token, channel_id, mid, now_ts, base_url):
             processed.append(mid)
             continue
 
@@ -1333,7 +1335,7 @@ def main():
         with open(os.path.join(gift_dir, "meta.json"), "w", encoding="utf-8") as f:
             json.dump({"names": names, "occasion": occasion, "created_ts": now_ts, "expires_ts": expires_ts}, f)
 
-        live_url = f"https://{owner.lower()}.github.io/{repo}/gifts/{slug}/"
+        live_url = f"{base_url}/gifts/{slug}/"
         front_png = f"QR_Front_{slug}.png"
         back_png = f"QR_Back_{slug}.png"
         sticker_png = f"QR_Sticker_{slug}.png"
