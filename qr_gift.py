@@ -283,7 +283,7 @@ def detect_theme(theme_input, occasion):
 def parse_order_text(raw_text):
     text = (raw_text or "").strip()
     names = ""
-    occasion = "Happy Birthday"
+    occasion = ""
     pin_code = ""
     song_url = ""
     message = ""
@@ -340,10 +340,15 @@ def parse_order_text(raw_text):
                 message = " | ".join(parts[3:])
 
     if not names and unmatched:
-        names = unmatched[0][:40]
-        if len(unmatched) > 1 and not message:
-            message = "\n".join(unmatched[1:])
-    elif unmatched and not message:
+        names = unmatched.pop(0)[:40]
+
+    if not occasion and len(unmatched) == 1 and len(unmatched[0].split()) <= 3 and len(unmatched[0]) <= 32:
+        occasion = unmatched.pop(0)
+
+    if not occasion:
+        occasion = "Happy Birthday"
+
+    if unmatched and not message:
         message = "\n".join(unmatched)
 
     if not message:
@@ -372,22 +377,48 @@ def encrypt_blob(raw_bytes, aesgcm):
     return iv + aesgcm.encrypt(iv, raw_bytes, None)
 
 
+def fetch_discord_bytes(att, timeout=40):
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
+    }
+    urls = [u for u in (att.get("url"), att.get("proxy_url")) if u]
+    last_err = "no url"
+    for u in urls:
+        for _ in range(2):
+            try:
+                r = requests.get(u, headers=headers, timeout=timeout)
+                if r.status_code == 200 and len(r.content) > 500:
+                    return r.content, ""
+                last_err = f"HTTP {r.status_code}"
+            except Exception as e:
+                last_err = str(e)[:60]
+            time.sleep(0.8)
+    return None, last_err
+
+
 def download_and_secure_attachments(attachments, gift_dir, aesgcm=None):
     saved_photos = []
     saved_audio = ""
     audio_mime = "audio/mpeg"
     saved_video = ""
     video_mime = "video/mp4"
+    fail_notes = []
+
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except Exception:
+        pass
 
     aud_map = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg", ".aac": "audio/aac"}
     vid_map = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 
     for att in (attachments or [])[:MAX_PHOTOS + 3]:
-        url = att.get("url") or ""
-        fname = (att.get("filename") or "").lower()
+        fname = (att.get("filename") or "file").lower()
         ctype = (att.get("content_type") or "").lower()
         size = int(att.get("size") or 0)
-        if not url or size > 24 * 1024 * 1024:
+        if size > 24 * 1024 * 1024:
+            fail_notes.append(f"`{fname}` > 24MB")
             continue
 
         ext = os.path.splitext(fname)[1]
@@ -397,68 +428,66 @@ def download_and_secure_attachments(attachments, gift_dir, aesgcm=None):
         if is_audio and not saved_audio:
             use_ext = ext if ext in aud_map else ".mp3"
             audio_mime = aud_map[use_ext]
-            try:
-                r = requests.get(url, timeout=40)
-                if r.status_code == 200 and len(r.content) > 1000:
-                    if aesgcm:
-                        audio_name = f"aud_{secrets.token_hex(8)}.enc"
-                        with open(os.path.join(gift_dir, audio_name), "wb") as af:
-                            af.write(encrypt_blob(r.content, aesgcm))
-                    else:
-                        audio_name = f"voice_song{use_ext}"
-                        with open(os.path.join(gift_dir, audio_name), "wb") as af:
-                            af.write(r.content)
-                    saved_audio = audio_name
-            except Exception as e:
-                print("Audio download skip:", e)
+            raw, err = fetch_discord_bytes(att, timeout=40)
+            if raw:
+                if aesgcm:
+                    audio_name = f"aud_{secrets.token_hex(8)}.enc"
+                    with open(os.path.join(gift_dir, audio_name), "wb") as af:
+                        af.write(encrypt_blob(raw, aesgcm))
+                else:
+                    audio_name = f"voice_song{use_ext}"
+                    with open(os.path.join(gift_dir, audio_name), "wb") as af:
+                        af.write(raw)
+                saved_audio = audio_name
+            else:
+                fail_notes.append(f"`{fname}` ({err})")
             continue
 
         if is_video and not saved_video:
             use_ext = ext if ext in vid_map else ".mp4"
             video_mime = vid_map[use_ext]
-            try:
-                r = requests.get(url, timeout=50)
-                if r.status_code == 200 and len(r.content) > 2000:
-                    if aesgcm:
-                        video_name = f"vid_{secrets.token_hex(8)}.enc"
-                        with open(os.path.join(gift_dir, video_name), "wb") as vf:
-                            vf.write(encrypt_blob(r.content, aesgcm))
-                    else:
-                        video_name = f"clip{use_ext}"
-                        with open(os.path.join(gift_dir, video_name), "wb") as vf:
-                            vf.write(r.content)
-                    saved_video = video_name
-            except Exception as e:
-                print("Video download skip:", e)
+            raw, err = fetch_discord_bytes(att, timeout=55)
+            if raw:
+                if aesgcm:
+                    video_name = f"vid_{secrets.token_hex(8)}.enc"
+                    with open(os.path.join(gift_dir, video_name), "wb") as vf:
+                        vf.write(encrypt_blob(raw, aesgcm))
+                else:
+                    video_name = f"clip{use_ext}"
+                    with open(os.path.join(gift_dir, video_name), "wb") as vf:
+                        vf.write(raw)
+                saved_video = video_name
+            else:
+                fail_notes.append(f"`{fname}` ({err})")
             continue
 
         if len(saved_photos) >= MAX_PHOTOS:
             continue
 
-        for attempt in range(2):
-            try:
-                r = requests.get(url, timeout=35)
-                if r.status_code == 200 and len(r.content) > 500:
-                    img = Image.open(BytesIO(r.content)).convert("RGB")
-                    img.thumbnail((1200, 1600), Image.Resampling.LANCZOS)
-                    buf = BytesIO()
-                    img.save(buf, format="JPEG", quality=85, optimize=True)
-                    jpg_bytes = buf.getvalue()
-                    if aesgcm:
-                        out_name = f"img_{secrets.token_hex(8)}.enc"
-                        with open(os.path.join(gift_dir, out_name), "wb") as pf:
-                            pf.write(encrypt_blob(jpg_bytes, aesgcm))
-                    else:
-                        out_name = f"img_{secrets.token_hex(8)}.jpg"
-                        with open(os.path.join(gift_dir, out_name), "wb") as pf:
-                            pf.write(jpg_bytes)
-                    saved_photos.append(out_name)
-                    break
-            except Exception as e:
-                print(f"Photo retry {attempt + 1}:", e)
-                time.sleep(1.0)
+        raw, err = fetch_discord_bytes(att, timeout=40)
+        if not raw:
+            fail_notes.append(f"`{fname}` ({err})")
+            continue
 
-    return saved_photos, saved_audio, audio_mime, saved_video, video_mime
+        try:
+            img = Image.open(BytesIO(raw)).convert("RGB")
+            img.thumbnail((1200, 1600), Image.Resampling.LANCZOS)
+            buf = BytesIO()
+            img.save(buf, format="JPEG", quality=85, optimize=True)
+            jpg_bytes = buf.getvalue()
+            if aesgcm:
+                out_name = f"img_{secrets.token_hex(8)}.enc"
+                with open(os.path.join(gift_dir, out_name), "wb") as pf:
+                    pf.write(encrypt_blob(jpg_bytes, aesgcm))
+            else:
+                out_name = f"img_{secrets.token_hex(8)}.jpg"
+                with open(os.path.join(gift_dir, out_name), "wb") as pf:
+                    pf.write(jpg_bytes)
+            saved_photos.append(out_name)
+        except Exception as e:
+            fail_notes.append(f"`{fname}` ({type(e).__name__})")
+
+    return saved_photos, saved_audio, audio_mime, saved_video, video_mime, fail_notes
 
 
 def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, audio_mime, video_file, video_mime, photo_files, captions, theme_key, expiry_days, expires_ts, build_ts, salt=None, aesgcm=None):
@@ -1108,7 +1137,6 @@ def make_luxury_qr_pack(live_url, names, occasion, has_pin, theme_key, expiry_da
     th = THEMES[theme_key]
     qr_rgba = make_badge_qr(live_url, th["card_bg"], th["badge_char"], 520)
 
-    # 1. Transparent Sticker PNG
     sticker = Image.new("RGBA", (620, 620), (0, 0, 0, 0))
     s_draw = ImageDraw.Draw(sticker)
     s_draw.rounded_rectangle([14, 14, 606, 606], radius=42, fill="#ffffff", outline=th["card_border"], width=10)
@@ -1127,7 +1155,6 @@ def make_luxury_qr_pack(live_url, names, occasion, has_pin, theme_key, expiry_da
         bbox = draw_obj.textbbox((0, 0), text, font=font)
         draw_obj.text(((W - (bbox[2] - bbox[0])) // 2, y), text, font=font, fill=fill)
 
-    # 2. Front Card PNG
     front = Image.new("RGB", (W, H), th["card_bg"])
     fd = ImageDraw.Draw(front)
     fd.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
@@ -1146,7 +1173,6 @@ def make_luxury_qr_pack(live_url, names, occasion, has_pin, theme_key, expiry_da
     draw_centered(fd, 1220, "BABA JI DESIGNER • Private Keepsake Edition", f_sm, "#94a3b8")
     front.save(out_front_png)
 
-    # 3. Matching Back-Side Card PNG
     back = Image.new("RGB", (W, H), th["card_bg"])
     bd = ImageDraw.Draw(back)
     bd.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
@@ -1315,13 +1341,14 @@ def main():
         os.makedirs(gift_dir, exist_ok=True)
 
         salt, aesgcm = derive_aesgcm(pin_code) if pin_code else (None, None)
-        photo_files, audio_file, audio_mime, video_file, video_mime = download_and_secure_attachments(attachments, gift_dir, aesgcm)
+        photo_files, audio_file, audio_mime, video_file, video_mime, fail_notes = download_and_secure_attachments(attachments, gift_dir, aesgcm)
 
         if not photo_files and not video_file and "no photo" not in content.lower():
             shutil.rmtree(gift_dir, ignore_errors=True)
+            reason_txt = f"\n• **Wajah:** {', '.join(fail_notes[:3])}" if fail_notes else ""
             send_reply_to_discord(
                 token, channel_id, mid,
-                "⚠️ **Koi photo ya video attach nahi hui!** Tasveerein / short MP4 video (aur optional MP3 song) ek hi message mein bhej dein."
+                "⚠️ **Koi photo ya video process nahi ho saki!** JPG/PNG tasveerein ya MP4 video ek hi message mein bhejein." + reason_txt
             )
             processed.append(mid)
             continue
