@@ -537,7 +537,7 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, au
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 <title>{occasion}, {names}</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;500;600;700&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;500;600;700&display=swap');
   * {{ box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }}
   body {{
     font-family: 'Poppins', system-ui, sans-serif;
@@ -706,6 +706,11 @@ def build_gift_html(names, occasion, message, pin_code, song_url, audio_file, au
     padding: 22px 18px; text-align: left; box-shadow: 0 16px 36px rgba(0,0,0,0.25);
     font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 1.05rem;
     line-height: 1.8; color: #1f2937; min-height: 240px;
+  }}
+  .letter-sheet.rtl-urdu {{
+    direction: rtl; text-align: right; font-style: normal;
+    font-family: 'Noto Nastaliq Urdu', 'Segoe UI', Tahoma, sans-serif;
+    font-size: 1.12rem; line-height: 2.25;
   }}
   .letter-sheet.open {{ display: block; }}
   .gift-box {{ font-size: 110px; cursor: pointer; user-select: none; margin: 14px 0; }}
@@ -1150,8 +1155,14 @@ function openLetter() {{
   if (letterOpened) return;
   letterOpened = true;
   document.getElementById('envTrigger').style.display = 'none';
-  document.getElementById('letterSheet').classList.add('open');
-  const fullText = 'Dear ' + DATA.names + ',\\n\\n' + (PAYLOAD.message || '') + '\\n\\nWith warm wishes ✨';
+  const sheet = document.getElementById('letterSheet');
+  sheet.classList.add('open');
+  const bodyMsg = PAYLOAD.message || '';
+  const hasUrdu = /[\\u0600-\\u06FF]/.test(bodyMsg);
+  if (hasUrdu) sheet.classList.add('rtl-urdu');
+  const fullText = hasUrdu
+    ? (bodyMsg + '\\n\\nڈھیروں دعاؤں کے ساتھ ✨')
+    : ('Dear ' + DATA.names + ',\\n\\n' + bodyMsg + '\\n\\nWith warm wishes ✨');
   const target = document.getElementById('typedMessage');
   let i = 0;
   const iv = setInterval(() => {{
@@ -1181,7 +1192,7 @@ function replayAll() {{
   document.getElementById('micBtn').textContent = '💨 Blow into the mic';
   document.getElementById('candleNext').style.display = 'none';
   document.getElementById('envTrigger').style.display = 'flex';
-  document.getElementById('letterSheet').classList.remove('open');
+  document.getElementById('letterSheet').classList.remove('open', 'rtl-urdu');
   document.getElementById('typedMessage').textContent = '';
   document.getElementById('letterNext').style.display = 'none';
   document.getElementById('giftPromptBox').style.display = 'block';
@@ -1193,10 +1204,10 @@ function replayAll() {{
 /* Warm Romantic Piano + Soft Pad Engine */
 let audioCtx = null, melTimer = null, musicOn = false, chordStep = 0;
 const CHORDS = [
-  [261.63, 329.63, 392.00, 493.88], /* Cmaj7 */
-  [220.00, 261.63, 329.63, 392.00], /* Am7 */
-  [174.61, 220.00, 261.63, 329.63], /* Fmaj7 */
-  [196.00, 246.94, 293.66, 392.00]  /* G6 */
+  [261.63, 329.63, 392.00, 493.88],
+  [220.00, 261.63, 329.63, 392.00],
+  [174.61, 220.00, 261.63, 329.63],
+  [196.00, 246.94, 293.66, 392.00]
 ];
 
 function playPianoNote(freq, delaySec, durSec, peakGain) {{
@@ -1246,340 +1257,4 @@ function startMelody() {{
   if (DECRYPTED_AUDIO_URL && ca.src) {{
     ca.play().then(() => {{
       musicOn = true;
-      document.getElementById('musicBtn').textContent = '🔊 Mute';
-    }}).catch(() => {{}});
-    return;
-  }}
-  try {{
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    musicOn = true;
-    document.getElementById('musicBtn').textContent = '🔊 Mute';
-    playRomanticBar();
-    melTimer = setInterval(playRomanticBar, 2200);
-  }} catch (e) {{}}
-}}
-
-function toggleMusic() {{
-  const ca = document.getElementById('customAudio');
-  if (!musicOn) startMelody();
-  else {{
-    musicOn = false;
-    if (ca && !ca.paused) ca.pause();
-    if (melTimer) clearInterval(melTimer);
-    document.getElementById('musicBtn').textContent = '🎵 Music';
-  }}
-}}
-
-const cvs = document.getElementById('fx'), ctx = cvs.getContext('2d');
-let W, H, particles = [];
-function resize() {{ W = cvs.width = window.innerWidth; H = cvs.height = window.innerHeight; }}
-window.addEventListener('resize', resize); resize();
-function burstConfetti(count) {{
-  const cols = ['#ec4899', '#f43f5e', '#fbbf24', '#38bdf8', '#a855f7', '#10b981'];
-  for (let i = 0; i < count; i++) {{
-    particles.push({{ x: W * 0.5, y: H * 0.42, vx: (Math.random() - 0.5) * 9, vy: (Math.random() - 0.7) * 9, sz: Math.random() * 6 + 4, col: cols[i % cols.length], life: 1, type: 'conf' }});
-  }}
-}}
-setInterval(() => {{
-  particles.push({{ x: Math.random() * W, y: H + 10, vx: (Math.random() - 0.5) * 0.8, vy: -(Math.random() * 1.4 + 0.7), sz: Math.random() * 10 + 10, col: 'rgba(251,191,36,0.22)', life: 1, type: 'spark' }});
-}}, 650);
-function anim() {{
-  ctx.clearRect(0, 0, W, H);
-  for (let i = particles.length - 1; i >= 0; i--) {{
-    const p = particles[i];
-    p.x += p.vx; p.y += p.vy;
-    if (p.type === 'conf') {{ p.vy += 0.18; p.life -= 0.016; ctx.fillStyle = p.col; ctx.globalAlpha = Math.max(0, p.life); ctx.fillRect(p.x, p.y, p.sz, p.sz * 0.6); }}
-    else {{ ctx.fillStyle = p.col; ctx.globalAlpha = 1; ctx.font = p.sz + 'px serif'; ctx.fillText('✦', p.x, p.y); if (p.y < -20) p.life = 0; }}
-    if (p.life <= 0) particles.splice(i, 1);
-  }}
-  ctx.globalAlpha = 1;
-  requestAnimationFrame(anim);
-}}
-anim();
-</script>
-</body>
-</html>"""
-
-
-def make_badge_qr(live_url, fill_hex, badge_char, size_px=520):
-    qr = qrcode.QRCode(version=2, error_correction=qrcode.constants.ERROR_CORRECT_H, box_size=14, border=2)
-    qr.add_data(live_url)
-    qr.make(fit=True)
-    qr_img = qr.make_image(fill_color=fill_hex, back_color="#ffffff").convert("RGBA").resize((size_px, size_px))
-
-    draw = ImageDraw.Draw(qr_img)
-    cx, cy = size_px // 2, size_px // 2
-    r = int(size_px * 0.11)
-    draw.ellipse([cx - r - 6, cy - r - 6, cx + r + 6, cy + r + 6], fill="#ffffff", outline=fill_hex, width=5)
-    try:
-        f_em = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", int(r * 1.15))
-    except Exception:
-        f_em = ImageFont.load_default()
-    bbox = draw.textbbox((0, 0), badge_char, font=f_em)
-    ew, eh = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    draw.text((cx - ew // 2, cy - eh // 2 - 4), badge_char, font=f_em, fill=fill_hex)
-    return qr_img
-
-
-def make_luxury_qr_pack(live_url, names, occasion, has_pin, theme_key, expiry_days, out_front_png, out_back_png, out_sticker_png):
-    th = THEMES[theme_key]
-    qr_rgba = make_badge_qr(live_url, th["card_bg"], th["badge_char"], 520)
-
-    sticker = Image.new("RGBA", (620, 620), (0, 0, 0, 0))
-    s_draw = ImageDraw.Draw(sticker)
-    s_draw.rounded_rectangle([14, 14, 606, 606], radius=42, fill="#ffffff", outline=th["card_border"], width=10)
-    sticker.paste(qr_rgba, (50, 50), qr_rgba)
-    sticker.save(out_sticker_png)
-
-    W, H = 900, 1350
-    try:
-        f_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44)
-        f_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 32)
-        f_sm = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 25)
-    except Exception:
-        f_title = f_sub = f_sm = ImageFont.load_default()
-
-    def draw_centered(draw_obj, y, text, font, fill):
-        bbox = draw_obj.textbbox((0, 0), text, font=font)
-        draw_obj.text(((W - (bbox[2] - bbox[0])) // 2, y), text, font=font, fill=fill)
-
-    front = Image.new("RGB", (W, H), th["card_bg"])
-    fd = ImageDraw.Draw(front)
-    fd.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
-    fd.rectangle([44, 44, W - 44, H - 44], outline="#ffffff", width=2)
-
-    draw_centered(fd, 110, "A SECRET INTERACTIVE GIFT", f_sm, th["card_border"])
-    draw_centered(fd, 175, occasion.upper()[:30], f_title, "#ffffff")
-    draw_centered(fd, 250, f"For: {names[:32]}", f_sub, th["card_border"])
-
-    qx, qy = (W - 520) // 2, 360
-    fd.rectangle([qx - 22, qy - 22, qx + 542, qy + 542], fill="#ffffff", outline=th["card_border"], width=8)
-    front.paste(qr_rgba.convert("RGB"), (qx, qy))
-
-    draw_centered(fd, 960, "Scan with Phone Camera to Open", f_sub, "#ffffff")
-    draw_centered(fd, 1030, "Protected with Private Passcode" if has_pin else "Interactive Surprise & Memories Inside", f_sub, th["card_border"])
-    draw_centered(fd, 1220, "BABA JI DESIGNER • Private Keepsake Edition", f_sm, "#94a3b8")
-    front.save(out_front_png)
-
-    back = Image.new("RGB", (W, H), th["card_bg"])
-    bd = ImageDraw.Draw(back)
-    bd.rectangle([28, 28, W - 28, H - 28], outline=th["card_border"], width=5)
-    bd.rectangle([44, 44, W - 44, H - 44], outline="#ffffff", width=2)
-
-    draw_centered(bd, 140, "HOW TO UNLOCK YOUR SURPRISE", f_title, th["card_border"])
-    draw_centered(bd, 270, "1. Open your phone camera & scan the QR code", f_sm, "#ffffff")
-    draw_centered(bd, 330, "2. Enter your secret passcode on the lock screen", f_sm, "#ffffff")
-    draw_centered(bd, 390, "3. Turn up volume & enjoy the experience!", f_sm, "#ffffff")
-
-    bd.rounded_rectangle([140, 510, W - 140, 740], radius=28, fill="#ffffff", outline=th["card_border"], width=6)
-    draw_centered(bd, 550, "SECRET PASSCODE", f_sub, th["card_bg"])
-    draw_centered(bd, 645, "[   ____   ____   ____   ____   ]", f_title, "#64748b")
-
-    draw_centered(bd, 840, f"To: {names[:32]}", f_sub, "#ffffff")
-    draw_centered(bd, 900, f"Active Hosting Validity: {expiry_days} Days", f_sm, th["card_border"])
-    draw_centered(bd, 1210, "CRAFTED BY BABA JI DESIGNER", f_sub, th["card_border"])
-    back.save(out_back_png)
-
-
-def discord_headers(token):
-    return {"Authorization": f"Bot {token}"}
-
-
-def react_done(token, channel_id, msg_id):
-    try:
-        requests.put(
-            f"https://discord.com/api/v10/channels/{channel_id}/messages/{msg_id}/reactions/%E2%9C%85/@me",
-            headers=discord_headers(token),
-            timeout=15,
-        )
-    except Exception:
-        pass
-
-
-def send_reply_to_discord(token, channel_id, reply_to_id, caption, png_paths=None):
-    url = f"https://discord.com/api/v10/channels/{channel_id}/messages"
-    payload = {"content": caption, "message_reference": {"message_id": reply_to_id}}
-    valid = [p for p in (png_paths or []) if p and os.path.exists(p)]
-    if valid:
-        opened = []
-        try:
-            files_dict = {}
-            for idx, p in enumerate(valid):
-                fh = open(p, "rb")
-                opened.append(fh)
-                files_dict[f"files[{idx}]"] = (os.path.basename(p), fh, "image/png")
-            requests.post(
-                url,
-                headers=discord_headers(token),
-                data={"payload_json": json.dumps(payload)},
-                files=files_dict,
-                timeout=45,
-            )
-        finally:
-            for fh in opened:
-                fh.close()
-    else:
-        requests.post(url, headers=discord_headers(token), json=payload, timeout=20)
-
-
-def handle_admin_command(content, token, channel_id, mid, now_ts, base_url):
-    cmd = content.strip()
-    if cmd.lower() == "!list":
-        rows = []
-        if os.path.exists("gifts"):
-            for folder in sorted(os.listdir("gifts")):
-                meta_p = os.path.join("gifts", folder, "meta.json")
-                if os.path.exists(meta_p):
-                    try:
-                        with open(meta_p, "r", encoding="utf-8") as f:
-                            m = json.load(f)
-                        if m.get("is_demo"):
-                            continue
-                        rem_days = max(0, int((int(m.get("expires_ts", now_ts)) - now_ts) / 86400))
-                        rows.append(f"• `{folder}` — **{m.get('names', '')}** (`{rem_days}` din baqi) → {base_url}/gifts/{folder}/")
-                    except Exception:
-                        pass
-        reply = "📋 **Active Client QR Gifts:**\n" + ("\n".join(rows) if rows else "*Abhi koi active client QR nahi hai.*")
-        send_reply_to_discord(token, channel_id, mid, reply)
-        react_done(token, channel_id, mid)
-        return True
-
-    m_del = re.match(r"^!delete\s+([a-zA-Z0-9\-_]+)$", cmd, flags=re.IGNORECASE)
-    if m_del:
-        slug = m_del.group(1)
-        gdir = os.path.join("gifts", slug)
-        if os.path.isdir(gdir) and not slug.startswith("demo-"):
-            shutil.rmtree(gdir, ignore_errors=True)
-            send_reply_to_discord(token, channel_id, mid, f"🗑️ **Deleted:** `gifts/{slug}` aur is ki tamam files hamesha ke liye delete kar di gayin.")
-        else:
-            send_reply_to_discord(token, channel_id, mid, f"⚠️ Slug `{slug}` nahi mila (ya demo folder hai).")
-        react_done(token, channel_id, mid)
-        return True
-
-    m_ext = re.match(r"^!extend\s+([a-zA-Z0-9\-_]+)\s+(\d{1,4})$", cmd, flags=re.IGNORECASE)
-    if m_ext:
-        slug, add_days = m_ext.group(1), int(m_ext.group(2))
-        meta_p = os.path.join("gifts", slug, "meta.json")
-        if os.path.exists(meta_p):
-            with open(meta_p, "r", encoding="utf-8") as f:
-                m = json.load(f)
-            m["expires_ts"] = now_ts + add_days * 86400
-            with open(meta_p, "w", encoding="utf-8") as f:
-                json.dump(m, f)
-            send_reply_to_discord(token, channel_id, mid, f"⏳ **Extended:** `{slug}` ki validity ab aaj se **{add_days} din** tak barha di gayi hai.")
-        else:
-            send_reply_to_discord(token, channel_id, mid, f"⚠️ Slug `{slug}` nahi mila.")
-        react_done(token, channel_id, mid)
-        return True
-
-    return False
-
-
-def main():
-    token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
-    channel_id = os.getenv("QR_ORDERS_CHANNEL_ID", "").strip()
-    if not token or not channel_id:
-        raise RuntimeError("DISCORD_BOT_TOKEN ya QR_ORDERS_CHANNEL_ID secret missing hai.")
-
-    now_ts = int(time.time())
-    cleanup_expired_gifts(now_ts)
-
-    gh_repo = (os.getenv("GITHUB_REPOSITORY") or "").strip()
-    owner, repo = gh_repo.split("/", 1) if "/" in gh_repo else ("tiktokAgent", "auto_empires")
-    base_url = (os.getenv("QR_BASE_URL") or CUSTOM_BASE_URL or f"https://{owner.lower()}.github.io/{repo}").strip().rstrip("/")
-    ensure_demos_and_portfolio(now_ts)
-
-    r = requests.get(
-        f"https://discord.com/api/v10/channels/{channel_id}/messages?limit=20",
-        headers=discord_headers(token),
-        timeout=25,
-    )
-    if r.status_code != 200:
-        raise RuntimeError(f"Discord read error {r.status_code}: {r.text[:200]}")
-
-    messages = list(reversed(r.json()))
-    processed = load_processed()
-    made_count = 0
-
-    for msg in messages:
-        mid = str(msg.get("id") or "")
-        if not mid or mid in processed:
-            continue
-        if msg.get("author", {}).get("bot"):
-            processed.append(mid)
-            continue
-
-        content = (msg.get("content") or "").strip()
-        attachments = msg.get("attachments") or []
-        if not content and not attachments:
-            processed.append(mid)
-            continue
-
-        if content.startswith("!") and handle_admin_command(content, token, channel_id, mid, now_ts, base_url):
-            processed.append(mid)
-            continue
-
-        names, occasion, pin_code, song_url, message, theme_key, expiry_days, captions = parse_order_text(content)
-        if not names:
-            names = "Someone Special"
-
-        expires_ts = now_ts + expiry_days * 86400
-        slug = slugify(names)
-        gift_dir = os.path.join("gifts", slug)
-        os.makedirs(gift_dir, exist_ok=True)
-
-        salt, aesgcm = derive_aesgcm(pin_code) if pin_code else (None, None)
-        photo_files, audio_file, audio_mime, video_file, video_mime, fail_notes = download_and_secure_attachments(attachments, gift_dir, aesgcm)
-
-        if not photo_files and not video_file and "no photo" not in content.lower():
-            shutil.rmtree(gift_dir, ignore_errors=True)
-            reason_txt = f"\n• **Wajah:** {', '.join(fail_notes[:3])}" if fail_notes else ""
-            send_reply_to_discord(
-                token, channel_id, mid,
-                "⚠️ **Koi photo ya video process nahi ho saki!** JPG/PNG tasveerein ya MP4 video ek hi message mein bhejein." + reason_txt
-            )
-            processed.append(mid)
-            continue
-
-        html_code = build_gift_html(
-            names, occasion, message, pin_code, song_url, audio_file, audio_mime,
-            video_file, video_mime, photo_files, captions, theme_key, expiry_days, expires_ts, now_ts, salt, aesgcm
-        )
-        with open(os.path.join(gift_dir, "index.html"), "w", encoding="utf-8") as f:
-            f.write(html_code)
-        with open(os.path.join(gift_dir, "meta.json"), "w", encoding="utf-8") as f:
-            json.dump({"names": names, "occasion": occasion, "created_ts": now_ts, "expires_ts": expires_ts}, f)
-
-        live_url = f"{base_url}/gifts/{slug}/"
-        front_png = f"QR_Front_{slug}.png"
-        back_png = f"QR_Back_{slug}.png"
-        sticker_png = f"QR_Sticker_{slug}.png"
-        make_luxury_qr_pack(live_url, names, occasion, bool(pin_code), theme_key, expiry_days, front_png, back_png, sticker_png)
-
-        sec_note = f"Full AES-256 Encrypted Media & Text (PIN: `{pin_code}`)" if pin_code else "Open Link (No Passcode)"
-        media_parts = [f"{len(photo_files)} Photos"]
-        if video_file:
-            media_parts.append("1 Encrypted Video")
-        if audio_file:
-            media_parts.append("1 Custom Song")
-        caption = (
-            f"🎁 **COMMERCIAL QR GIFT PACK READY (Front + Back Card + Sticker)!**\n"
-            f"• **Slug:** `{slug}` | **For:** `{names}` | **Theme:** `{theme_key.upper()}`\n"
-            f"• **Media:** `{' + '.join(media_parts)}` | **Validity:** `{expiry_days} Days`\n"
-            f"• **Privacy:** `{sec_note}`\n"
-            f"• **Live Link:** {live_url}"
-        )
-        send_reply_to_discord(token, channel_id, mid, caption, [front_png, back_png, sticker_png])
-        react_done(token, channel_id, mid)
-
-        processed.append(mid)
-        made_count += 1
-        time.sleep(1.0)
-
-    save_processed(processed)
-    print(f"Done. New QR gifts created: {made_count}")
-
-
-if __name__ == "__main__":
-    main()
+      document.getElementById('musicBtn').textContent = '🔊
