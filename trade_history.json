@@ -196,9 +196,14 @@
       "time": "Thu 10 Dec 2026 \u2014 03:41 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (03:41 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:BULLISH) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:BULLISH) \u2014 A+ alignment nahi hai."
+    },
+    {
+      "time": "Thu 10 Dec 2026 \u2014 08:29 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (08:29 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Timeframe conflict (1D:RANGING | 4H:BULLISH | 1H:RANGING) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:BEARISH | 4H:BULLISH | 1H:RANGING) \u2014 A+ alignment nahi hai."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1796856105
+    "last_no_trade_ts": 1796873381
   }
 }
