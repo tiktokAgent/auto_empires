@@ -216,9 +216,14 @@
       "time": "Fri 11 Dec 2026 \u2014 05:31 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (05:31 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Timeframe conflict (1D:BEARISH | 4H:RANGING | 1H:BEARISH) \u2014 A+ alignment nahi hai. | SILVER: Bearish trend lekin pullback zone mein nahi (RSI 24.2, EMA20 dist 2.86x ATR)."
+    },
+    {
+      "time": "Fri 11 Dec 2026 \u2014 11:04 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (11:04 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Timeframe conflict (1D:BEARISH | 4H:RANGING | 1H:BEARISH) \u2014 A+ alignment nahi hai. | SILVER: Bearish trend lekin pullback zone mein nahi (RSI 30.5, EMA20 dist 1.94x ATR)."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1796949103
+    "last_no_trade_ts": 1796969086
   }
 }
