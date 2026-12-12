@@ -231,9 +231,14 @@
       "time": "Sat 12 Dec 2026 \u2014 05:44 AM PKT",
       "decision": "NO TRADE",
       "detail": "Weekend \u2014 market band hai ; GOLD: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya. | SILVER: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya."
+    },
+    {
+      "time": "Sat 12 Dec 2026 \u2014 11:02 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Weekend \u2014 market band hai ; GOLD: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya. | SILVER: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1797036253
+    "last_no_trade_ts": 1797055325
   }
 }
