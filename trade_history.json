@@ -226,9 +226,14 @@
       "time": "Fri 11 Dec 2026 \u2014 04:47 PM PKT",
       "decision": "NO TRADE",
       "detail": "GOLD: Timeframe conflict (1D:BEARISH | 4H:RANGING | 1H:RANGING) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:BEARISH | 4H:BEARISH | 1H:RANGING) \u2014 A+ alignment nahi hai."
+    },
+    {
+      "time": "Sat 12 Dec 2026 \u2014 05:44 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Weekend \u2014 market band hai ; GOLD: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya. | SILVER: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1796989672
+    "last_no_trade_ts": 1797036253
   }
 }
