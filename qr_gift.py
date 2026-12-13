@@ -28,7 +28,7 @@ CHANNEL_ID = os.environ.get("QR_ORDERS_CHANNEL_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 
-BASE_URL = os.environ.get("GIFT_BASE_URL", "https://tiktokagent.github.io/auto_empires").rstrip("/")
+BASE_URL = os.environ.get("GIFT_BASE_URL", "https://tiktokAgent.github.io/auto_empires").rstrip("/")
 BRAND_NAME = "BABA JI DESIGNER"
 STATE_FILE = "processed_qr_orders.json"
 GIFTS_DIR = "gifts"
@@ -44,7 +44,7 @@ REPO_SONGS = [
 
 HEADERS = {
     "Authorization": f"Bot {DISCORD_TOKEN}",
-    "User-Agent": "AutoEmpiresQRBot/5.0"
+    "User-Agent": "AutoEmpiresQRBot/5.2"
 }
 
 THEMES = {
@@ -97,7 +97,7 @@ THEMES = {
 
 
 # ==========================================
-# STATE MANAGEMENT
+# STATE & ROOT LANDING PAGE MANAGEMENT
 # ==========================================
 def load_state():
     if os.path.exists(STATE_FILE):
@@ -116,6 +116,25 @@ def load_state():
 def save_state(state):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
+
+
+def ensure_root_index():
+    root_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{BRAND_NAME} — Interactive QR Digital Gifts</title>
+</head>
+<body style="background:#120e07;color:#f8e7b4;font-family:sans-serif;text-align:center;padding:18vh 20px;">
+  <h1 style="color:#d4af37;letter-spacing:2px;">{BRAND_NAME}</h1>
+  <p style="max-width:460px;margin:14px auto;line-height:1.6;">
+    Scan your personalized QR Gift Card with your phone camera to unlock your musical 3D keepsake.
+  </p>
+</body>
+</html>"""
+    with open("index.html", "w", encoding="utf-8") as f:
+        f.write(root_html)
 
 
 # ==========================================
@@ -385,7 +404,7 @@ def get_font(size, bold=False):
     return ImageFont.load_default()
 
 
-def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
+def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug, gift_folder):
     os.makedirs(TEMP_DIR, exist_ok=True)
     th = THEMES[theme_key]
 
@@ -438,6 +457,8 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
 
     front_path = os.path.join(TEMP_DIR, f"{slug}_front_card.png")
     front.save(front_path, "PNG")
+    # Also save front_card.png inside gift_folder for direct 1-click download
+    front.save(os.path.join(gift_folder, "qr_card.png"), "PNG")
 
     back = Image.new("RGB", (W, H), th["banner_bg"])
     db = ImageDraw.Draw(back)
@@ -476,7 +497,6 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
     dir_attr = 'dir="rtl"' if is_urdu else 'dir="ltr"'
     repo_songs_json = json.dumps(REPO_SONGS, ensure_ascii=False)
 
-    # Dynamic Scene Configuration based on Occasion Mode
     if mode == "birthday":
         hero_emoji = "🐥"
         hero_prop = "🎂"
@@ -667,6 +687,8 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
     cursor: pointer;
     margin-top: 14px;
     box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    text-decoration: none;
+    display: inline-block;
   }}
   .btn:active {{ transform: scale(0.95); }}
 
@@ -1026,7 +1048,7 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   <button class="btn hidden" id="btnAfterLetter" onclick="goStep(7)">One Last Surprise →</button>
 </div>
 
-<!-- STEP 7: TAP GIFT BOX + SECRET MESSAGE -->
+<!-- STEP 7: TAP GIFT BOX + SECRET MESSAGE + 1-CLICK QR DOWNLOAD -->
 <div class="stage-card hidden" id="step7">
   <div class="step-tag">Final Keepsake</div>
   <h2>One Last Thing... 🎁</h2>
@@ -1037,7 +1059,10 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
     <div style="font-size:62px;">{final_trio}</div>
     <h2 style="margin-top:8px;">Lots of love for you ❤️</h2>
     <div class="secret-final hidden" id="secretFinalText" {dir_attr}></div>
-    <button class="btn" onclick="goStep(1)">↻ Replay Surprise</button>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      <button class="btn" onclick="goStep(1)">↻ Replay</button>
+      <a class="btn" href="qr_card.png" download="{slug}_qr_card.png">⬇ Save QR Card</a>
+    </div>
     <div style="margin-top:12px;font-size:11px;color:var(--muted);">Crafted with love by {BRAND_NAME}</div>
   </div>
 </div>
@@ -1081,7 +1106,6 @@ function playWelcomeMelody() {{
   try {{
     ensureAudio();
     const now = audioCtx.currentTime;
-    // Play Happy Birthday ONLY if mode === "birthday"; otherwise play Royal Romantic Chime
     const notes = OCCASION_MODE === "birthday" ? [
       [261.63, 0.0, 0.28], [261.63, 0.30, 0.28], [293.66, 0.62, 0.52],
       [261.63, 1.18, 0.52], [349.23, 1.74, 0.52], [329.63, 2.30, 0.90],
@@ -1317,7 +1341,7 @@ function setupBalloons() {{
   }});
 }}
 
-// STEP 3: Occasion-Adaptive Action (Blow Candle OR Light Lantern/Rings)
+// STEP 3: Occasion-Adaptive Action
 let step3Done = false;
 function completeStep3() {{
   if (step3Done) return;
@@ -1522,6 +1546,7 @@ def main():
     if not DISCORD_TOKEN or not CHANNEL_ID:
         raise RuntimeError("Missing DISCORD_BOT_TOKEN or QR_ORDERS_CHANNEL_ID")
 
+    ensure_root_index()
     state = load_state()
     processed = set(state.get("processed_ids", []))
     messages = fetch_messages(limit=20)
@@ -1614,6 +1639,7 @@ def main():
             theme_key=order["theme"],
             has_pin=bool(order["pin"]),
             slug=slug,
+            gift_folder=gift_folder,
         )
 
         pin_info = f"🔐 **PIN:** `{order['pin']}`" if order["pin"] else "🔓 **PIN:** None (Open Link)"
@@ -1621,6 +1647,7 @@ def main():
         reply_text = (
             f"✅ **Smart Interactive QR Gift Pack Ready for {order['name']}!**\n"
             f"🔗 **Live Link:** {gift_url}\n"
+            f"📥 **Direct QR Card Download:** {gift_url}qr_card.png\n"
             f"{pin_info} | 🎭 **Mode:** `{mode.title()}` | 🎨 **Theme:** `{order['theme'].title()}`\n"
             f"🎵 **Available Songs:** {songs_list_txt}\n"
             f"🆔 **Slug:** `{slug}`"
