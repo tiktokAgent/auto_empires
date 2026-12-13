@@ -28,7 +28,7 @@ CHANNEL_ID = os.environ.get("QR_ORDERS_CHANNEL_ID", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 
-BASE_URL = os.environ.get("GIFT_BASE_URL", "https://babajidesigner.pages.dev").rstrip("/")
+BASE_URL = os.environ.get("GIFT_BASE_URL", "https://tiktokagent.github.io/auto_empires").rstrip("/")
 BRAND_NAME = "BABA JI DESIGNER"
 STATE_FILE = "processed_qr_orders.json"
 GIFTS_DIR = "gifts"
@@ -36,7 +36,7 @@ TEMP_DIR = "tmp_qr_assets"
 
 HEADERS = {
     "Authorization": f"Bot {DISCORD_TOKEN}",
-    "User-Agent": "AutoEmpiresQRBot/3.0"
+    "User-Agent": "AutoEmpiresQRBot/3.1"
 }
 
 THEMES = {
@@ -774,7 +774,6 @@ const PAYLOAD = {payload_json_str};
 // ==========================================
 let audioCtx = null;
 let melodyTimer = null;
-let currentTrackIdx = 0;
 
 function ensureAudio() {{
   if (!audioCtx) {{
@@ -874,7 +873,7 @@ function setupMusicControls(customAudios, defaultSong) {{
   (customAudios || []).forEach((a) => allTracks.push({{ type: "file", title: "🎵 " + a.title, src: a.src }}));
   BUILTIN_MELODIES.forEach((m, i) => allTracks.push({{ type: "synth", title: m.name, idx: i }}));
 
-  allTracks.forEach((tr, index) => {{
+  allTracks.forEach((tr) => {{
     const btn = document.createElement("button");
     btn.className = "pill";
     btn.textContent = tr.title;
@@ -895,7 +894,6 @@ function setupMusicControls(customAudios, defaultSong) {{
     pillsBox.appendChild(btn);
   }});
 
-  // Auto-select first track
   if (pillsBox.firstChild) {{
     pillsBox.firstChild.click();
   }}
@@ -929,22 +927,18 @@ function renderContent(data) {{
   document.getElementById("giftBox").classList.remove("hidden");
   document.getElementById("letterText").textContent = data.letter || "";
 
-  // Setup 3 Romantic Melodies + Custom MP3s
   setupMusicControls(data.audios || [], data.song || "1");
 
-  // Secret Message
   if (data.secret) {{
     document.getElementById("secretSection").classList.remove("hidden");
     document.getElementById("secretText").textContent = data.secret;
   }}
 
-  // Video
   if (data.video) {{
     document.getElementById("mediaVideo").innerHTML =
       `<video controls playsinline src="${{data.video}}"></video>`;
   }}
 
-  // Animated Ken Burns Slideshow + Grid
   const photos = data.photos || [];
   const captions = data.captions || [];
   const stage = document.getElementById("slideshowStage");
