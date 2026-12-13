@@ -2,7 +2,6 @@ import os
 import io
 import re
 import json
-import time
 import base64
 import random
 import string
@@ -37,49 +36,49 @@ TEMP_DIR = "tmp_qr_assets"
 
 HEADERS = {
     "Authorization": f"Bot {DISCORD_TOKEN}",
-    "User-Agent": "AutoEmpiresQRBot/2.0"
+    "User-Agent": "AutoEmpiresQRBot/3.0"
 }
 
 THEMES = {
     "rose": {
         "name": "Rose Romance",
-        "bg": "#1a0812",
-        "card": "#2b0d1e",
+        "bg": "#160610",
+        "card": "#290c1d",
         "accent": "#ff4d8d",
         "accent2": "#ffb3c6",
         "text": "#fff0f5",
-        "muted": "#d8a7b8",
+        "muted": "#e2a9be",
         "qr_fg": (136, 14, 79),
         "qr_bg": (255, 245, 248),
-        "banner_bg": (43, 13, 30),
+        "banner_bg": (41, 12, 29),
         "banner_accent": (255, 77, 141),
         "banner_text": (255, 240, 245),
     },
     "gold": {
         "name": "Royal Gold",
-        "bg": "#0f0d08",
-        "card": "#1c180f",
+        "bg": "#0c0a06",
+        "card": "#1a160d",
         "accent": "#d4af37",
-        "accent2": "#f7e7b4",
+        "accent2": "#f8e7b4",
         "text": "#fdf8e8",
-        "muted": "#cbb98a",
-        "qr_fg": (120, 88, 12),
+        "muted": "#d1be8c",
+        "qr_fg": (115, 82, 10),
         "qr_bg": (255, 252, 240),
-        "banner_bg": (24, 20, 12),
+        "banner_bg": (22, 18, 10),
         "banner_accent": (212, 175, 55),
         "banner_text": (253, 248, 232),
     },
     "party": {
         "name": "Midnight Party",
-        "bg": "#071124",
-        "card": "#0e1e3d",
+        "bg": "#060e1f",
+        "card": "#0d1c3a",
         "accent": "#38bdf8",
         "accent2": "#a5f3fc",
         "text": "#f0f9ff",
         "muted": "#93c5fd",
         "qr_fg": (12, 74, 110),
         "qr_bg": (240, 249, 255),
-        "banner_bg": (14, 30, 61),
+        "banner_bg": (13, 28, 58),
         "banner_accent": (56, 189, 248),
         "banner_text": (240, 249, 255),
     },
@@ -115,15 +114,18 @@ def fetch_messages(limit=25):
     url = f"https://discord.com/api/v10/channels/{CHANNEL_ID}/messages?limit={limit}"
     r = requests.get(url, headers=HEADERS, timeout=20)
     r.raise_for_status()
-    msgs = r.json()
-    return list(reversed(msgs))
+    return list(reversed(r.json()))
 
 
 def send_discord_message(content, files=None):
     url = f"https://discord.com/api/v10/channels/{CHANNEL_ID}/messages"
     if not files:
-        r = requests.post(url, headers={**HEADERS, "Content-Type": "application/json"},
-                          json={"content": content}, timeout=30)
+        r = requests.post(
+            url,
+            headers={**HEADERS, "Content-Type": "application/json"},
+            json={"content": content},
+            timeout=30,
+        )
         r.raise_for_status()
         return
 
@@ -134,8 +136,13 @@ def send_discord_message(content, files=None):
             fh = open(fpath, "rb")
             opened.append(fh)
             multipart[f"files[{idx}]"] = (os.path.basename(fpath), fh, "image/png")
-        r = requests.post(url, headers=HEADERS, data={"payload_json": json.dumps({"content": content})},
-                          files=multipart, timeout=60)
+        r = requests.post(
+            url,
+            headers=HEADERS,
+            data={"payload_json": json.dumps({"content": content})},
+            files=multipart,
+            timeout=60,
+        )
         r.raise_for_status()
     finally:
         for fh in opened:
@@ -151,21 +158,19 @@ def add_reaction(msg_id, emoji="%E2%9C%85"):
 
 
 # ==========================================
-# AI LETTER GENERATOR (GEMINI -> GROQ FALLBACK)
+# AI LETTER & SECRET MESSAGE GENERATOR
 # ==========================================
 def generate_ai_letter(name, occasion, lang="English"):
     is_urdu = lang.lower().startswith("ur")
     if is_urdu:
         prompt = (
-            f"Write a warm, emotional, heartfelt 3-4 line gift message in natural Urdu script "
-            f"for '{name}' on the occasion of '{occasion}'. Keep it poetic, respectful, and touching. "
-            f"Output ONLY the Urdu message without quotes or explanations."
+            f"Write a deeply emotional, poetic 4-line keepsake gift letter in natural Urdu script "
+            f"for '{name}' on '{occasion}'. Output ONLY the Urdu text without quotes."
         )
     else:
         prompt = (
-            f"Write a warm, emotional, heartfelt 3-4 line keepsake gift letter in English "
-            f"for '{name}' on the occasion of '{occasion}'. Keep it touching and memorable. "
-            f"Output ONLY the message without quotes or explanations."
+            f"Write a deeply emotional, warm 4-line keepsake gift letter in English "
+            f"for '{name}' on '{occasion}'. Output ONLY the message without quotes."
         )
 
     if GEMINI_API_KEY:
@@ -199,8 +204,8 @@ def generate_ai_letter(name, occasion, lang="English"):
             pass
 
     if is_urdu:
-        return f"پیارے {name}، {occasion} کے اس خوبصورت موقع پر دعا ہے کہ آپ کی زندگی ہمیشہ خوشیوں، محبت اور مسکراہٹوں سے مہکتی رہے۔"
-    return f"Dear {name}, wishing you endless joy, love, and unforgettable memories on your {occasion}. May every moment shine bright for you!"
+        return f"پیارے {name}، {occasion} کے اس حسین موقع پر دل سے دعا ہے کہ آپ کی زندگی ہمیشہ محبت، خوشیوں اور مسکراہٹوں سے روشن رہے۔"
+    return f"Dear {name}, on this special {occasion}, may your life always shine with love, laughter, and unforgettable memories!"
 
 
 # ==========================================
@@ -223,6 +228,8 @@ def parse_order(text):
         "days": 45,
         "ai_letter": "",
         "message": "",
+        "secret": "",
+        "song": "1",
         "captions": [],
     }
     for raw_line in text.splitlines():
@@ -256,6 +263,10 @@ def parse_order(text):
             data["ai_letter"] = v
         elif k in ("message", "msg", "note"):
             data["message"] = v
+        elif k in ("secret", "secret message", "hidden"):
+            data["secret"] = v
+        elif k in ("song", "music", "track"):
+            data["song"] = v
         elif k in ("captions", "caption"):
             data["captions"] = [c.strip() for c in v.split("|") if c.strip()]
 
@@ -268,10 +279,8 @@ def parse_order(text):
 def download_and_prepare_media(attachments):
     os.makedirs(TEMP_DIR, exist_ok=True)
     photos_b64 = []
-    audio_b64 = ""
-    audio_mime = "audio/mpeg"
+    audio_list = []
     video_b64 = ""
-    video_mime = "video/mp4"
 
     for att in attachments:
         fname = att.get("filename", "").lower()
@@ -298,15 +307,17 @@ def download_and_prepare_media(attachments):
                 photos_b64.append(f"data:image/jpeg;base64,{b64}")
             except Exception:
                 continue
-        elif fname.endswith((".mp3", ".m4a", ".wav", ".ogg")) and not audio_b64:
+        elif fname.endswith((".mp3", ".m4a", ".wav", ".ogg")) and len(audio_list) < 3:
             mime = "audio/mp4" if fname.endswith(".m4a") else "audio/mpeg"
-            audio_mime = mime
-            audio_b64 = f"data:{mime};base64," + base64.b64encode(raw_bytes).decode("ascii")
+            title = os.path.splitext(att.get("filename", "Custom Song"))[0][:28]
+            audio_list.append({
+                "title": title,
+                "src": f"data:{mime};base64," + base64.b64encode(raw_bytes).decode("ascii")
+            })
         elif fname.endswith((".mp4", ".mov", ".webm")) and not video_b64:
-            video_mime = "video/mp4"
-            video_b64 = f"data:{video_mime};base64," + base64.b64encode(raw_bytes).decode("ascii")
+            video_b64 = "data:video/mp4;base64," + base64.b64encode(raw_bytes).decode("ascii")
 
-    return photos_b64, audio_b64, video_b64
+    return photos_b64, audio_list, video_b64
 
 
 def encrypt_payload(payload_obj, pin):
@@ -345,7 +356,6 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     os.makedirs(TEMP_DIR, exist_ok=True)
     th = THEMES[theme_key]
 
-    # 1. High-Res Styled QR Sticker
     qr = qrcode.QRCode(
         version=None,
         error_correction=qrcode.constants.ERROR_CORRECT_H,
@@ -356,7 +366,6 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     qr.make(fit=True)
     qr_img = qr.make_image(fill_color=th["qr_fg"], back_color=th["qr_bg"]).convert("RGBA")
 
-    # Center emblem badge
     qw, qh = qr_img.size
     badge_r = int(qw * 0.11)
     cx, cy = qw // 2, qh // 2
@@ -369,7 +378,6 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     sticker_path = os.path.join(TEMP_DIR, f"{slug}_qr_sticker.png")
     qr_img.save(sticker_path, "PNG")
 
-    # 2. Front Card (1080x1350)
     W, H = 1080, 1350
     front = Image.new("RGB", (W, H), th["banner_bg"])
     df = ImageDraw.Draw(front)
@@ -398,7 +406,6 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     front_path = os.path.join(TEMP_DIR, f"{slug}_front_card.png")
     front.save(front_path, "PNG")
 
-    # 3. Back Instruction & Passcode Card (1080x1350)
     back = Image.new("RGB", (W, H), th["banner_bg"])
     db = ImageDraw.Draw(back)
     db.rectangle((36, 36, W - 36, H - 36), outline=th["banner_accent"], width=6)
@@ -407,14 +414,13 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     steps = [
         "1. Open your phone camera & scan the QR code",
         "2. Enter your secret passcode on the lock screen" if has_pin else "2. Tap the link to open your keepsake",
-        "3. Turn up volume & enjoy the experience",
+        "3. Tap the envelope, play music & enjoy!",
     ]
     y_pos = 310
     for st in steps:
         db.text((W // 2, y_pos), st, fill=th["banner_text"], font=f_sub, anchor="mm")
         y_pos += 75
 
-    # Passcode write-in box
     db.rounded_rectangle((180, 580, W - 180, 770), radius=24, fill=th["qr_bg"], outline=th["banner_accent"], width=4)
     db.text((W // 2, 625), "SECRET PASSCODE", fill=th["qr_fg"], font=f_small, anchor="mm")
     db.line((260, 715, W - 260, 715), fill=th["qr_fg"], width=4)
@@ -430,9 +436,10 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
 
 
 # ==========================================
-# HTML KEEPSAKE PAGE BUILDER (WITH AES-256)
+# DELUXE ANIMATED HTML KEEPSAKE BUILDER
+# (4 Welcome Sounds + 3 Romantic Tracks + Envelope Letter + Secret Note + Ken Burns Slideshow)
 # ==========================================
-def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_json_str, is_encrypted, is_urdu):
+def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_json_str, is_urdu):
     th = THEMES[theme_key]
     dir_attr = 'dir="rtl"' if is_urdu else 'dir="ltr"'
     return f"""<!DOCTYPE html>
@@ -453,114 +460,461 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: var(--bg);
+    background: radial-gradient(circle at top, var(--card), var(--bg) 75%);
     color: var(--text);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 20px;
+    padding: 18px;
+    overflow-x: hidden;
+  }}
+  .particles {{
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 0;
+  }}
+  .particle {{
+    position: absolute;
+    bottom: -20px;
+    color: var(--accent);
+    opacity: 0.35;
+    animation: floatUp linear infinite;
+  }}
+  @keyframes floatUp {{
+    0% {{ transform: translateY(0) scale(0.8); opacity: 0; }}
+    20% {{ opacity: 0.45; }}
+    100% {{ transform: translateY(-105vh) scale(1.25); opacity: 0; }}
   }}
   .container {{
+    position: relative;
+    z-index: 1;
     width: 100%;
     max-width: 680px;
-    background: var(--card);
-    border: 1px solid var(--accent);
-    border-radius: 24px;
-    padding: 28px 22px;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    background: rgba(15, 12, 20, 0.78);
+    backdrop-filter: blur(12px);
+    border: 1.5px solid var(--accent);
+    border-radius: 26px;
+    padding: 26px 20px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.75);
     text-align: center;
+    animation: fadeInScale 0.8s ease;
+  }}
+  @keyframes fadeInScale {{
+    from {{ opacity: 0; transform: translateY(18px) scale(0.97); }}
+    to {{ opacity: 1; transform: translateY(0) scale(1); }}
   }}
   .badge {{
     display: inline-block;
-    padding: 6px 16px;
+    padding: 6px 18px;
     border-radius: 999px;
     border: 1px solid var(--accent);
     color: var(--accent2);
-    font-size: 13px;
-    letter-spacing: 1.5px;
+    font-size: 12px;
+    letter-spacing: 2px;
     text-transform: uppercase;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }}
-  h1 {{ font-size: 28px; color: var(--accent); margin-bottom: 8px; }}
-  .sub {{ color: var(--muted); font-size: 15px; margin-bottom: 22px; }}
+  h1 {{ font-size: 29px; color: var(--accent); margin-bottom: 6px; }}
+  .sub {{ color: var(--muted); font-size: 14px; margin-bottom: 20px; }}
   input[type="password"] {{
     width: 80%;
-    max-width: 280px;
+    max-width: 270px;
     padding: 14px;
     font-size: 22px;
     text-align: center;
-    letter-spacing: 6px;
+    letter-spacing: 7px;
     border-radius: 14px;
     border: 2px solid var(--accent);
     background: var(--bg);
     color: var(--text);
     margin-bottom: 16px;
   }}
-  button {{
+  .btn {{
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #09090b;
+    font-weight: 800;
+    border: none;
+    padding: 12px 26px;
+    border-radius: 14px;
+    font-size: 15px;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+  }}
+  .btn:hover {{ transform: translateY(-2px); }}
+
+  /* Music & Welcome Sound Bar */
+  .music-bar {{
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 16px;
+    padding: 12px;
+    margin: 14px 0 18px;
+  }}
+  .track-pills {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+  }}
+  .pill {{
+    background: rgba(0,0,0,0.45);
+    color: var(--accent2);
+    border: 1px solid var(--accent);
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+  }}
+  .pill.active {{
     background: var(--accent);
     color: #000;
     font-weight: 700;
-    border: none;
-    padding: 13px 30px;
-    border-radius: 14px;
-    font-size: 16px;
+  }}
+
+  /* Animated Envelope Letter */
+  .envelope-wrap {{
+    margin: 18px 0;
     cursor: pointer;
   }}
-  .letter {{
-    background: rgba(0,0,0,0.28);
-    border-left: 4px solid var(--accent);
-    padding: 18px;
-    border-radius: 14px;
-    font-size: 18px;
-    line-height: 1.8;
-    margin: 20px 0;
-    white-space: pre-wrap;
+  .envelope-box {{
+    background: linear-gradient(145deg, var(--card), rgba(0,0,0,0.5));
+    border: 1.5px dashed var(--accent);
+    border-radius: 18px;
+    padding: 20px;
+    transition: all 0.4s ease;
   }}
+  .envelope-icon {{
+    font-size: 40px;
+    display: block;
+    margin-bottom: 6px;
+    animation: pulseGlow 2s infinite;
+  }}
+  @keyframes pulseGlow {{
+    0%, 100% {{ transform: scale(1); }}
+    50% {{ transform: scale(1.12); }}
+  }}
+  .letter-paper {{
+    background: rgba(0,0,0,0.38);
+    border-left: 4px solid var(--accent);
+    border-right: 4px solid var(--accent);
+    padding: 20px 18px;
+    border-radius: 16px;
+    font-size: 18px;
+    line-height: 1.9;
+    margin-top: 12px;
+    white-space: pre-wrap;
+    animation: unfoldLetter 0.6s ease;
+  }}
+  @keyframes unfoldLetter {{
+    from {{ opacity: 0; transform: scaleY(0.7); }}
+    to {{ opacity: 1; transform: scaleY(1); }}
+  }}
+
+  /* Animated Ken Burns Slideshow Stage */
+  .slideshow-stage {{
+    position: relative;
+    width: 100%;
+    height: 380px;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 2px solid var(--accent);
+    margin: 18px 0;
+    background: #000;
+  }}
+  .slide-img {{
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transform: scale(1);
+    transition: opacity 1.2s ease-in-out;
+  }}
+  .slide-img.active {{
+    opacity: 1;
+    animation: kenBurns 7s ease-in-out forwards;
+  }}
+  @keyframes kenBurns {{
+    0% {{ transform: scale(1) translate(0, 0); }}
+    100% {{ transform: scale(1.14) translate(-1.5%, -1.5%); }}
+  }}
+  .slide-caption {{
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: linear-gradient(transparent, rgba(0,0,0,0.88));
+    color: var(--accent2);
+    padding: 24px 14px 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }}
+
+  /* Secret Message Reveal Box */
+  .secret-box {{
+    margin: 20px 0 10px;
+    padding: 16px;
+    border-radius: 18px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--accent);
+  }}
+  .secret-reveal {{
+    margin-top: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    background: rgba(0,0,0,0.45);
+    color: var(--accent2);
+    font-size: 16px;
+    line-height: 1.7;
+    animation: fadeInScale 0.5s ease;
+  }}
+
+  /* Full Memory Grid */
   .gallery {{
     display: grid;
-    grid-template-columns: 1fr;
-    gap: 18px;
-    margin-top: 20px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px;
+    margin-top: 18px;
   }}
   .photo-card {{
-    background: rgba(0,0,0,0.3);
+    background: rgba(0,0,0,0.35);
     border-radius: 16px;
     overflow: hidden;
-    border: 1px solid rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.12);
+    transition: transform 0.3s ease;
   }}
-  .photo-card img {{ width: 100%; display: block; }}
-  .caption {{ padding: 12px; color: var(--accent2); font-size: 15px; }}
-  audio, video {{ width: 100%; border-radius: 14px; margin-top: 16px; }}
-  .footer {{ margin-top: 28px; font-size: 12px; color: var(--muted); }}
-  .hidden {{ display: none; }}
+  .photo-card:hover {{ transform: scale(1.02); }}
+  .photo-card img {{ width: 100%; height: 240px; object-fit: cover; display: block; }}
+  .caption {{ padding: 10px; color: var(--accent2); font-size: 14px; }}
+  video {{ width: 100%; border-radius: 16px; margin-top: 16px; border: 1px solid var(--accent); }}
+  .footer {{ margin-top: 26px; font-size: 12px; color: var(--muted); letter-spacing: 1px; }}
+  .hidden {{ display: none !important; }}
   .err {{ color: #ff6b6b; margin-top: 10px; font-size: 14px; }}
 </style>
 </head>
 <body>
+<div class="particles" id="particles"></div>
+
 <div class="container" id="lockBox">
   <div class="badge">{occasion}</div>
   <h1>For {recipient}</h1>
-  <p class="sub">Enter your secret passcode to unlock this keepsake</p>
+  <p class="sub">Enter your secret passcode to unlock your musical keepsake</p>
   <input type="password" id="pinInput" maxlength="8" inputmode="numeric" placeholder="••••">
   <br>
-  <button onclick="unlockGift()">Unlock Keepsake</button>
+  <button class="btn" onclick="unlockGift()">✨ Unlock Surprise</button>
   <div class="err" id="errMsg"></div>
 </div>
 
 <div class="container hidden" id="giftBox">
   <div class="badge">{occasion}</div>
   <h1>For {recipient}</h1>
-  <div id="mediaAudio"></div>
-  <div class="letter" id="letterText" {dir_attr}></div>
+
+  <!-- Music & 4 Welcome Sound Controls -->
+  <div class="music-bar">
+    <div style="font-size:13px;color:var(--accent2);" id="nowPlaying">🎵 Romantic Melody Ready</div>
+    <div class="track-pills" id="trackPills"></div>
+    <audio id="customAudioPlayer" controls style="width:100%;margin-top:10px;height:36px;" class="hidden"></audio>
+  </div>
+
+  <!-- Interactive Animated Envelope Letter -->
+  <div class="envelope-wrap" onclick="toggleEnvelope()">
+    <div class="envelope-box" id="envelopeCover">
+      <span class="envelope-icon">💌</span>
+      <strong style="color:var(--accent2);">Tap to Open Your Special Letter</strong>
+    </div>
+    <div class="letter-paper hidden" id="letterText" {dir_attr}></div>
+  </div>
+
+  <!-- Animated Ken Burns Slideshow -->
+  <div class="slideshow-stage hidden" id="slideshowStage"></div>
+
+  <!-- Optional Video -->
   <div id="mediaVideo"></div>
+
+  <!-- Secret Message Reveal -->
+  <div class="secret-box hidden" id="secretSection">
+    <button class="btn" onclick="revealSecret()">🔐 Tap to Reveal Secret Message</button>
+    <div class="secret-reveal hidden" id="secretText" {dir_attr}></div>
+  </div>
+
+  <!-- Photo Grid -->
   <div class="gallery" id="photoGallery"></div>
+
   <div class="footer">Crafted with love by {BRAND_NAME}</div>
 </div>
 
 <script>
 const EXPIRY = new Date("{expiry_iso}");
 const PAYLOAD = {payload_json_str};
+
+// Floating Hearts / Sparkles Background
+(function spawnParticles() {{
+  const box = document.getElementById("particles");
+  const icons = ["✦", "♥", "✨", "❖"];
+  for (let i = 0; i < 18; i++) {{
+    const el = document.createElement("div");
+    el.className = "particle";
+    el.textContent = icons[i % icons.length];
+    el.style.left = Math.random() * 100 + "%";
+    el.style.fontSize = (12 + Math.random() * 14) + "px";
+    el.style.animationDuration = (7 + Math.random() * 9) + "s";
+    el.style.animationDelay = (Math.random() * 5) + "s";
+    box.appendChild(el);
+  }}
+}})();
+
+// ==========================================
+// 4 WELCOME SOUNDS + 3 ROMANTIC MELODY ENGINE (Web Audio API)
+// ==========================================
+let audioCtx = null;
+let melodyTimer = null;
+let currentTrackIdx = 0;
+
+function ensureAudio() {{
+  if (!audioCtx) {{
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }}
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}}
+
+// 4 Welcome / Interactive Sound Effects
+function playWelcomeSound(type) {{
+  try {{
+    ensureAudio();
+    const now = audioCtx.currentTime;
+    const patterns = {{
+      1: [523.25, 659.25, 783.99, 1046.50], // Welcome Chime
+      2: [440, 554.37, 659.25, 880],       // Envelope Open Sparkle
+      3: [587.33, 739.99, 880, 1174.66],   // Secret Reveal Magic
+      4: [659.25, 783.99]                  // Gentle Slide Swoosh
+    }};
+    const notes = patterns[type] || patterns[1];
+    notes.forEach((freq, idx) => {{
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.11 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.55);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.6);
+    }});
+  }} catch (e) {{}}
+}}
+
+// 3 Built-in Indian Romantic / Wedding Melodies
+const BUILTIN_MELODIES = [
+  {{
+    name: "🎶 Chahoge Tum Jaisa (Romantic)",
+    tempo: 420,
+    notes: [329.63, 392.00, 440.00, 493.88, 523.25, 493.88, 440.00, 392.00, 349.23, 392.00, 440.00, 392.00, 329.63]
+  }},
+  {{
+    name: "🎶 Royal Wedding Sitar",
+    tempo: 360,
+    notes: [293.66, 369.99, 440.00, 493.88, 587.33, 554.37, 493.88, 440.00, 369.99, 440.00, 329.63, 293.66]
+  }},
+  {{
+    name: "🎶 Dil Ki Dhadkan (Soft Piano)",
+    tempo: 480,
+    notes: [261.63, 329.63, 392.00, 493.88, 523.25, 493.88, 392.00, 329.63, 293.66, 349.23, 440.00, 392.00]
+  }}
+];
+
+function stopAllMusic() {{
+  if (melodyTimer) {{
+    clearInterval(melodyTimer);
+    melodyTimer = null;
+  }}
+  const player = document.getElementById("customAudioPlayer");
+  player.pause();
+}}
+
+function startBuiltinMelody(idx) {{
+  stopAllMusic();
+  ensureAudio();
+  const track = BUILTIN_MELODIES[idx] || BUILTIN_MELODIES[0];
+  document.getElementById("nowPlaying").textContent = "Playing: " + track.name;
+  let step = 0;
+  melodyTimer = setInterval(() => {{
+    try {{
+      const freq = track.notes[step % track.notes.length];
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (track.tempo / 1000) * 1.3);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + (track.tempo / 1000) * 1.35);
+      step++;
+    }} catch (e) {{}}
+  }}, track.tempo);
+}}
+
+function setupMusicControls(customAudios, defaultSong) {{
+  const pillsBox = document.getElementById("trackPills");
+  const player = document.getElementById("customAudioPlayer");
+  pillsBox.innerHTML = "";
+
+  const allTracks = [];
+  (customAudios || []).forEach((a) => allTracks.push({{ type: "file", title: "🎵 " + a.title, src: a.src }}));
+  BUILTIN_MELODIES.forEach((m, i) => allTracks.push({{ type: "synth", title: m.name, idx: i }}));
+
+  allTracks.forEach((tr, index) => {{
+    const btn = document.createElement("button");
+    btn.className = "pill";
+    btn.textContent = tr.title;
+    btn.onclick = () => {{
+      document.querySelectorAll(".pill").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      if (tr.type === "file") {{
+        stopAllMusic();
+        player.classList.remove("hidden");
+        player.src = tr.src;
+        player.play().catch(() => {{}});
+        document.getElementById("nowPlaying").textContent = "Playing: " + tr.title;
+      }} else {{
+        player.classList.add("hidden");
+        startBuiltinMelody(tr.idx);
+      }}
+    }};
+    pillsBox.appendChild(btn);
+  }});
+
+  // Auto-select first track
+  if (pillsBox.firstChild) {{
+    pillsBox.firstChild.click();
+  }}
+}}
+
+function toggleEnvelope() {{
+  const letter = document.getElementById("letterText");
+  if (letter.classList.contains("hidden")) {{
+    playWelcomeSound(2);
+    letter.classList.remove("hidden");
+  }} else {{
+    letter.classList.add("hidden");
+  }}
+}}
+
+function revealSecret() {{
+  playWelcomeSound(3);
+  document.getElementById("secretText").classList.remove("hidden");
+}}
 
 function b64ToBytes(b64) {{
   const bin = atob(b64);
@@ -570,22 +924,53 @@ function b64ToBytes(b64) {{
 }}
 
 function renderContent(data) {{
+  playWelcomeSound(1);
   document.getElementById("lockBox").classList.add("hidden");
   document.getElementById("giftBox").classList.remove("hidden");
   document.getElementById("letterText").textContent = data.letter || "";
 
-  if (data.audio) {{
-    document.getElementById("mediaAudio").innerHTML =
-      `<audio controls autoplay loop src="${{data.audio}}"></audio>`;
+  // Setup 3 Romantic Melodies + Custom MP3s
+  setupMusicControls(data.audios || [], data.song || "1");
+
+  // Secret Message
+  if (data.secret) {{
+    document.getElementById("secretSection").classList.remove("hidden");
+    document.getElementById("secretText").textContent = data.secret;
   }}
+
+  // Video
   if (data.video) {{
     document.getElementById("mediaVideo").innerHTML =
       `<video controls playsinline src="${{data.video}}"></video>`;
   }}
+
+  // Animated Ken Burns Slideshow + Grid
+  const photos = data.photos || [];
+  const captions = data.captions || [];
+  const stage = document.getElementById("slideshowStage");
   const gal = document.getElementById("photoGallery");
   gal.innerHTML = "";
-  (data.photos || []).forEach((src, i) => {{
-    const cap = (data.captions && data.captions[i]) ? data.captions[i] : "";
+
+  if (photos.length > 0) {{
+    stage.classList.remove("hidden");
+    stage.innerHTML = photos.map((src, i) => `
+      <img src="${{src}}" class="slide-img ${{i === 0 ? 'active' : ''}}" id="slide_${{i}}">
+    `).join("") + `<div class="slide-caption" id="slideCap">${{captions[0] || "Precious Memory #1"}}</div>`;
+
+    if (photos.length > 1) {{
+      let cur = 0;
+      setInterval(() => {{
+        document.getElementById("slide_" + cur).classList.remove("active");
+        cur = (cur + 1) % photos.length;
+        document.getElementById("slide_" + cur).classList.add("active");
+        document.getElementById("slideCap").textContent = captions[cur] || `Precious Memory #${{cur + 1}}`;
+        playWelcomeSound(4);
+      }}, 4500);
+    }}
+  }}
+
+  photos.forEach((src, i) => {{
+    const cap = captions[i] || "";
     const div = document.createElement("div");
     div.className = "photo-card";
     div.innerHTML = `<img src="${{src}}" loading="lazy">` + (cap ? `<div class="caption">${{cap}}</div>` : "");
@@ -641,8 +1026,8 @@ def handle_admin_command(text, state):
 
     if low == "!help":
         help_msg = (
-            "**Auto Empires QR Gift Bot — Guide**\n"
-            "Send photos (up to 15 JPG/PNG/HEIC) + optional MP3/MP4 with:\n"
+            "**Auto Empires QR Gift Bot — Deluxe Guide**\n"
+            "Send photos (up to 15 JPG/PNG/HEIC) + up to 3 MP3 songs + optional MP4 with:\n"
             "```text\n"
             "Name: Client Name\n"
             "Occasion: Happy Birthday\n"
@@ -650,6 +1035,7 @@ def handle_admin_command(text, state):
             "PIN: 1234\n"
             "Days: 45\n"
             "AI Letter: Urdu\n"
+            "Secret: Your hidden secret message here\n"
             "Captions: Memory 1 | Memory 2\n"
             "```\n"
             "**Admin Commands:** `!list`, `!extend <slug> 30`, `!delete <slug>`"
@@ -723,14 +1109,12 @@ def main():
         content = (msg.get("content") or "").strip()
         attachments = msg.get("attachments") or []
 
-        # 1. Check Admin Commands
         if content.startswith("!"):
             if handle_admin_command(content, state):
                 add_reaction(mid)
                 processed.add(mid)
             continue
 
-        # 2. Check Order Message
         if "name:" not in content.lower():
             continue
 
@@ -738,7 +1122,7 @@ def main():
         if not order["name"]:
             continue
 
-        photos, audio_b64, video_b64 = download_and_prepare_media(attachments)
+        photos, audios, video_b64 = download_and_prepare_media(attachments)
         if not photos and not video_b64:
             send_discord_message(
                 f"⚠️ **{order['name']}** ke order ke saath koi photo ya video attach nahi thi! "
@@ -748,7 +1132,6 @@ def main():
             continue
 
         slug = make_slug(order["name"])
-        is_urdu = False
         if order["message"]:
             letter = order["message"]
             is_urdu = any("\u0600" <= ch <= "\u06FF" for ch in letter)
@@ -762,18 +1145,18 @@ def main():
             "name": order["name"],
             "occasion": order["occasion"],
             "letter": letter,
+            "secret": order["secret"],
+            "song": order["song"],
             "photos": photos,
             "captions": order["captions"],
-            "audio": audio_b64,
+            "audios": audios,
             "video": video_b64,
         }
 
         if order["pin"]:
             final_payload = encrypt_payload(payload_data, order["pin"])
-            is_enc = True
         else:
             final_payload = payload_data
-            is_enc = False
 
         expiry_dt = datetime.now(timezone.utc) + timedelta(days=order["days"])
         expiry_iso = expiry_dt.isoformat()
@@ -787,7 +1170,6 @@ def main():
             theme_key=order["theme"],
             expiry_iso=expiry_iso,
             payload_json_str=json.dumps(final_payload, ensure_ascii=False),
-            is_encrypted=is_enc,
             is_urdu=is_urdu,
         )
         with open(os.path.join(gift_folder, "index.html"), "w", encoding="utf-8") as hf:
@@ -799,13 +1181,13 @@ def main():
             recipient=order["name"],
             occasion=order["occasion"],
             theme_key=order["theme"],
-            has_pin=is_enc,
+            has_pin=bool(order["pin"]),
             slug=slug,
         )
 
-        pin_info = f"🔐 **PIN:** `{order['pin']}`" if is_enc else "🔓 **PIN:** None (Open Link)"
+        pin_info = f"🔐 **PIN:** `{order['pin']}`" if order["pin"] else "🔓 **PIN:** None (Open Link)"
         reply_text = (
-            f"✅ **QR Gift Pack Ready for {order['name']}!**\n"
+            f"✅ **Deluxe QR Gift Pack Ready for {order['name']}!**\n"
             f"🔗 **Live Link:** {gift_url}\n"
             f"{pin_info} | 🎨 **Theme:** `{order['theme'].title()}` | ⏳ **Valid:** `{order['days']} days`\n"
             f"🆔 **Slug:** `{slug}`"
