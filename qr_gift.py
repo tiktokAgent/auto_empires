@@ -36,18 +36,19 @@ TEMP_DIR = "tmp_qr_assets"
 
 HEADERS = {
     "Authorization": f"Bot {DISCORD_TOKEN}",
-    "User-Agent": "AutoEmpiresQRBot/3.1"
+    "User-Agent": "AutoEmpiresQRBot/4.0"
 }
 
 THEMES = {
     "rose": {
         "name": "Rose Romance",
-        "bg": "#160610",
-        "card": "#290c1d",
+        "bg": "#1f0815",
+        "bg2": "#380e26",
+        "card": "#2d0b1e",
         "accent": "#ff4d8d",
         "accent2": "#ffb3c6",
         "text": "#fff0f5",
-        "muted": "#e2a9be",
+        "muted": "#f4b8ce",
         "qr_fg": (136, 14, 79),
         "qr_bg": (255, 245, 248),
         "banner_bg": (41, 12, 29),
@@ -56,12 +57,13 @@ THEMES = {
     },
     "gold": {
         "name": "Royal Gold",
-        "bg": "#0c0a06",
-        "card": "#1a160d",
+        "bg": "#120e07",
+        "bg2": "#261d0d",
+        "card": "#1c160b",
         "accent": "#d4af37",
         "accent2": "#f8e7b4",
         "text": "#fdf8e8",
-        "muted": "#d1be8c",
+        "muted": "#decb98",
         "qr_fg": (115, 82, 10),
         "qr_bg": (255, 252, 240),
         "banner_bg": (22, 18, 10),
@@ -70,12 +72,13 @@ THEMES = {
     },
     "party": {
         "name": "Midnight Party",
-        "bg": "#060e1f",
-        "card": "#0d1c3a",
+        "bg": "#071226",
+        "bg2": "#102752",
+        "card": "#0d1d3d",
         "accent": "#38bdf8",
         "accent2": "#a5f3fc",
         "text": "#f0f9ff",
-        "muted": "#93c5fd",
+        "muted": "#bae6fd",
         "qr_fg": (12, 74, 110),
         "qr_bg": (240, 249, 255),
         "banner_bg": (13, 28, 58),
@@ -158,18 +161,18 @@ def add_reaction(msg_id, emoji="%E2%9C%85"):
 
 
 # ==========================================
-# AI LETTER & SECRET MESSAGE GENERATOR
+# AI LETTER GENERATOR
 # ==========================================
 def generate_ai_letter(name, occasion, lang="English"):
     is_urdu = lang.lower().startswith("ur")
     if is_urdu:
         prompt = (
-            f"Write a deeply emotional, poetic 4-line keepsake gift letter in natural Urdu script "
+            f"Write a deeply emotional, heartfelt 5-line keepsake gift letter in natural Urdu script "
             f"for '{name}' on '{occasion}'. Output ONLY the Urdu text without quotes."
         )
     else:
         prompt = (
-            f"Write a deeply emotional, warm 4-line keepsake gift letter in English "
+            f"Write a deeply emotional, warm 5-line keepsake gift letter in English "
             f"for '{name}' on '{occasion}'. Output ONLY the message without quotes."
         )
 
@@ -204,8 +207,16 @@ def generate_ai_letter(name, occasion, lang="English"):
             pass
 
     if is_urdu:
-        return f"پیارے {name}، {occasion} کے اس حسین موقع پر دل سے دعا ہے کہ آپ کی زندگی ہمیشہ محبت، خوشیوں اور مسکراہٹوں سے روشن رہے۔"
-    return f"Dear {name}, on this special {occasion}, may your life always shine with love, laughter, and unforgettable memories!"
+        return (
+            f"پیارے {name}،\n"
+            f"{occasion} کے اس خوبصورت موقع پر دل کی گہرائیوں سے دعا ہے کہ آپ کی زندگی ہمیشہ محبت، "
+            f"خوشیوں اور مسکراہٹوں سے مہکتی رہے۔ آپ میری زندگی کا سب سے قیمتی حصہ ہیں۔"
+        )
+    return (
+        f"Dear {name},\n"
+        f"On your special {occasion}, I want you to know how truly precious you are to me. "
+        f"You bring warmth, joy, and light into every single day. Wishing you endless happiness always!"
+    )
 
 
 # ==========================================
@@ -222,14 +233,13 @@ def make_slug(name):
 def parse_order(text):
     data = {
         "name": "",
-        "occasion": "Special Surprise",
-        "theme": "gold",
+        "occasion": "Happy Birthday",
+        "theme": "rose",
         "pin": "",
         "days": 45,
         "ai_letter": "",
         "message": "",
         "secret": "",
-        "song": "1",
         "captions": [],
     }
     for raw_line in text.splitlines():
@@ -245,12 +255,12 @@ def parse_order(text):
             data["occasion"] = v
         elif k == "theme":
             t = v.lower()
-            if "rose" in t or "pink" in t:
-                data["theme"] = "rose"
+            if "gold" in t or "royal" in t:
+                data["theme"] = "gold"
             elif "party" in t or "blue" in t:
                 data["theme"] = "party"
             else:
-                data["theme"] = "gold"
+                data["theme"] = "rose"
         elif k in ("pin", "passcode", "password"):
             digits = re.sub(r"\D", "", v)
             if 4 <= len(digits) <= 8:
@@ -265,8 +275,6 @@ def parse_order(text):
             data["message"] = v
         elif k in ("secret", "secret message", "hidden"):
             data["secret"] = v
-        elif k in ("song", "music", "track"):
-            data["song"] = v
         elif k in ("captions", "caption"):
             data["captions"] = [c.strip() for c in v.split("|") if c.strip()]
 
@@ -373,7 +381,7 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     draw_qr.ellipse((cx - badge_r - 6, cy - badge_r - 6, cx + badge_r + 6, cy + badge_r + 6), fill=th["qr_bg"])
     draw_qr.ellipse((cx - badge_r, cy - badge_r, cx + badge_r, cy + badge_r), fill=th["banner_accent"])
     star_font = get_font(int(badge_r * 1.1), bold=True)
-    draw_qr.text((cx, cy), "✦", fill=th["qr_bg"], font=star_font, anchor="mm")
+    draw_qr.text((cx, cy), "♥", fill=th["qr_bg"], font=star_font, anchor="mm")
 
     sticker_path = os.path.join(TEMP_DIR, f"{slug}_qr_sticker.png")
     qr_img.save(sticker_path, "PNG")
@@ -399,7 +407,7 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     front.paste(qr_resized, (qr_box_x + 20, qr_box_y + 20), qr_resized)
 
     df.text((W // 2, 1085), "Scan with Phone Camera to Open", fill=th["banner_text"], font=f_foot, anchor="mm")
-    lock_label = "Protected with Private Passcode" if has_pin else "Instant Digital Keepsake"
+    lock_label = "Protected with Private Passcode" if has_pin else "Instant Interactive Keepsake"
     df.text((W // 2, 1145), lock_label, fill=th["banner_accent"], font=f_small, anchor="mm")
     df.text((W // 2, 1245), BRAND_NAME, fill=th["banner_text"], font=f_small, anchor="mm")
 
@@ -413,8 +421,8 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
     db.text((W // 2, 170), "HOW TO UNLOCK YOUR GIFT", fill=th["banner_accent"], font=f_title, anchor="mm")
     steps = [
         "1. Open your phone camera & scan the QR code",
-        "2. Enter your secret passcode on the lock screen" if has_pin else "2. Tap the link to open your keepsake",
-        "3. Tap the envelope, play music & enjoy!",
+        "2. Enter your secret passcode on the lock screen" if has_pin else "2. Tap the link to open your surprise",
+        "3. Pop balloons, blow the candle & read your letter!",
     ]
     y_pos = 310
     for st in steps:
@@ -436,8 +444,7 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
 
 
 # ==========================================
-# DELUXE ANIMATED HTML KEEPSAKE BUILDER
-# (4 Welcome Sounds + 3 Romantic Tracks + Envelope Letter + Secret Note + Ken Burns Slideshow)
+# ULTIMATE INTERACTIVE 3D + HEARTCRAFT HTML BUILDER
 # ==========================================
 def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_json_str, is_urdu):
     th = THEMES[theme_key]
@@ -446,27 +453,29 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>{recipient} — {occasion}</title>
 <style>
   :root {{
     --bg: {th['bg']};
+    --bg2: {th['bg2']};
     --card: {th['card']};
     --accent: {th['accent']};
     --accent2: {th['accent2']};
     --text: {th['text']};
     --muted: {th['muted']};
   }}
-  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }}
   body {{
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: radial-gradient(circle at top, var(--card), var(--bg) 75%);
+    background: radial-gradient(circle at top, var(--bg2), var(--bg) 80%);
     color: var(--text);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 18px;
+    justify-content: center;
+    padding: 16px;
     overflow-x: hidden;
   }}
   .particles {{
@@ -478,441 +487,646 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   }}
   .particle {{
     position: absolute;
-    bottom: -20px;
+    bottom: -24px;
     color: var(--accent);
-    opacity: 0.35;
+    opacity: 0.4;
     animation: floatUp linear infinite;
   }}
   @keyframes floatUp {{
     0% {{ transform: translateY(0) scale(0.8); opacity: 0; }}
-    20% {{ opacity: 0.45; }}
-    100% {{ transform: translateY(-105vh) scale(1.25); opacity: 0; }}
+    20% {{ opacity: 0.5; }}
+    100% {{ transform: translateY(-108vh) scale(1.3); opacity: 0; }}
   }}
-  .container {{
+  .music-float {{
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    z-index: 50;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 92vw;
+  }}
+  .pill {{
+    background: rgba(15, 10, 20, 0.85);
+    color: var(--accent2);
+    border: 1px solid var(--accent);
+    padding: 6px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+  }}
+  .pill.active {{
+    background: var(--accent);
+    color: #000;
+    font-weight: 800;
+  }}
+  .stage-card {{
     position: relative;
-    z-index: 1;
+    z-index: 2;
     width: 100%;
-    max-width: 680px;
-    background: rgba(15, 12, 20, 0.78);
-    backdrop-filter: blur(12px);
+    max-width: 460px;
+    min-height: 540px;
+    background: rgba(22, 12, 24, 0.86);
+    backdrop-filter: blur(14px);
     border: 1.5px solid var(--accent);
-    border-radius: 26px;
+    border-radius: 28px;
     padding: 26px 20px;
     box-shadow: 0 24px 60px rgba(0,0,0,0.75);
     text-align: center;
-    animation: fadeInScale 0.8s ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    animation: popIn 0.55s cubic-bezier(.18,.89,.32,1.28);
   }}
-  @keyframes fadeInScale {{
-    from {{ opacity: 0; transform: translateY(18px) scale(0.97); }}
-    to {{ opacity: 1; transform: translateY(0) scale(1); }}
+  @keyframes popIn {{
+    from {{ opacity: 0; transform: scale(0.92) translateY(16px); }}
+    to {{ opacity: 1; transform: scale(1) translateY(0); }}
   }}
-  .badge {{
-    display: inline-block;
-    padding: 6px 18px;
-    border-radius: 999px;
-    border: 1px solid var(--accent);
-    color: var(--accent2);
-    font-size: 12px;
+  .step-tag {{
+    font-size: 11px;
     letter-spacing: 2px;
     text-transform: uppercase;
-    margin-bottom: 10px;
+    color: var(--accent2);
+    border: 1px solid var(--accent);
+    padding: 4px 14px;
+    border-radius: 999px;
+    margin-bottom: 12px;
   }}
-  h1 {{ font-size: 29px; color: var(--accent); margin-bottom: 6px; }}
-  .sub {{ color: var(--muted); font-size: 14px; margin-bottom: 20px; }}
-  input[type="password"] {{
-    width: 80%;
-    max-width: 270px;
-    padding: 14px;
-    font-size: 22px;
-    text-align: center;
-    letter-spacing: 7px;
-    border-radius: 14px;
-    border: 2px solid var(--accent);
-    background: var(--bg);
-    color: var(--text);
-    margin-bottom: 16px;
-  }}
+  h1 {{ font-size: 26px; color: var(--accent); margin-bottom: 6px; }}
+  h2 {{ font-size: 22px; color: var(--accent2); margin-bottom: 10px; }}
+  .sub {{ color: var(--muted); font-size: 14px; margin-bottom: 18px; line-height: 1.5; }}
+
   .btn {{
     background: linear-gradient(135deg, var(--accent), var(--accent2));
     color: #09090b;
     font-weight: 800;
     border: none;
-    padding: 12px 26px;
-    border-radius: 14px;
+    padding: 13px 28px;
+    border-radius: 999px;
     font-size: 15px;
     cursor: pointer;
-    transition: transform 0.2s, box-shadow 0.2s;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    margin-top: 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    transition: transform 0.18s;
   }}
-  .btn:hover {{ transform: translateY(-2px); }}
+  .btn:active {{ transform: scale(0.95); }}
 
-  /* Music & Welcome Sound Bar */
-  .music-bar {{
-    background: rgba(255,255,255,0.05);
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 16px;
-    padding: 12px;
-    margin: 14px 0 18px;
+  /* STEP 0: Heart Keypad Lock */
+  .heart-lock {{
+    font-size: 58px;
+    margin-bottom: 8px;
+    animation: heartbeat 1.6s infinite;
   }}
-  .track-pills {{
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 8px;
-  }}
-  .pill {{
-    background: rgba(0,0,0,0.45);
-    color: var(--accent2);
-    border: 1px solid var(--accent);
-    padding: 6px 12px;
-    border-radius: 999px;
-    font-size: 12px;
-    cursor: pointer;
-  }}
-  .pill.active {{
-    background: var(--accent);
-    color: #000;
-    font-weight: 700;
-  }}
-
-  /* Animated Envelope Letter */
-  .envelope-wrap {{
-    margin: 18px 0;
-    cursor: pointer;
-  }}
-  .envelope-box {{
-    background: linear-gradient(145deg, var(--card), rgba(0,0,0,0.5));
-    border: 1.5px dashed var(--accent);
-    border-radius: 18px;
-    padding: 20px;
-    transition: all 0.4s ease;
-  }}
-  .envelope-icon {{
-    font-size: 40px;
-    display: block;
-    margin-bottom: 6px;
-    animation: pulseGlow 2s infinite;
-  }}
-  @keyframes pulseGlow {{
+  @keyframes heartbeat {{
     0%, 100% {{ transform: scale(1); }}
-    50% {{ transform: scale(1.12); }}
+    30% {{ transform: scale(1.15); }}
+    60% {{ transform: scale(1.05); }}
   }}
-  .letter-paper {{
-    background: rgba(0,0,0,0.38);
-    border-left: 4px solid var(--accent);
-    border-right: 4px solid var(--accent);
-    padding: 20px 18px;
+  .pin-dots {{
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin: 12px 0 18px;
+  }}
+  .pin-box {{
+    width: 44px;
+    height: 50px;
+    border-radius: 12px;
+    border: 2px solid var(--accent);
+    background: rgba(0,0,0,0.4);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--accent2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }}
+  .keypad {{
+    display: grid;
+    grid-template-columns: repeat(3, 68px);
+    gap: 10px;
+    justify-content: center;
+  }}
+  .key-btn {{
+    height: 54px;
     border-radius: 16px;
-    font-size: 18px;
-    line-height: 1.9;
-    margin-top: 12px;
-    white-space: pre-wrap;
-    animation: unfoldLetter 0.6s ease;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.07);
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 700;
+    cursor: pointer;
   }}
-  @keyframes unfoldLetter {{
-    from {{ opacity: 0; transform: scaleY(0.7); }}
-    to {{ opacity: 1; transform: scaleY(1); }}
+  .key-btn:active {{ background: var(--accent); color: #000; }}
+
+  /* STEP 1: 3D Animated Duckling Coconut Reveal */
+  .coconut-scene {{
+    position: relative;
+    width: 240px;
+    height: 230px;
+    margin: 10px auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+  }}
+  .duck-hero {{
+    font-size: 86px;
+    z-index: 2;
+    animation: duckBounce 1.4s ease-in-out infinite;
+    filter: drop-shadow(0 10px 15px rgba(0,0,0,0.5));
+  }}
+  .mini-cake {{
+    font-size: 46px;
+    margin-top: -22px;
+    z-index: 3;
+    animation: candleFlicker 0.6s infinite alternate;
+  }}
+  .coconut-shell {{
+    width: 190px;
+    height: 68px;
+    background: linear-gradient(180deg, #3b7a3e, #1e4620);
+    border: 4px solid #d9f99d;
+    border-radius: 0 0 95px 95px;
+    margin-top: -14px;
+    box-shadow: 0 12px 25px rgba(0,0,0,0.6);
+  }}
+  @keyframes duckBounce {{
+    0%, 100% {{ transform: translateY(0) rotate(-3deg); }}
+    50% {{ transform: translateY(-12px) rotate(3deg); }}
   }}
 
-  /* Animated Ken Burns Slideshow Stage */
-  .slideshow-stage {{
+  /* STEP 2: Pop 4 Balloons */
+  .balloon-grid {{
+    display: grid;
+    grid-template-columns: repeat(2, 120px);
+    gap: 18px;
+    margin: 16px 0;
+  }}
+  .balloon-slot {{
+    height: 120px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }}
+  .balloon {{
+    width: 78px;
+    height: 94px;
+    border-radius: 50% 50% 48% 48%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    box-shadow: inset -8px -10px 18px rgba(0,0,0,0.35), 0 10px 20px rgba(0,0,0,0.4);
+    animation: sway 2.2s ease-in-out infinite;
+    position: relative;
+  }}
+  .balloon::after {{
+    content: "▼";
+    position: absolute;
+    bottom: -13px;
+    font-size: 12px;
+    color: inherit;
+  }}
+  @keyframes sway {{
+    0%, 100% {{ transform: translateY(0) rotate(-4deg); }}
+    50% {{ transform: translateY(-8px) rotate(4deg); }}
+  }}
+  .revealed-word {{
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--accent2);
+    animation: popIn 0.4s ease;
+  }}
+
+  /* STEP 3: Blow the Candle */
+  .cake-box {{
+    margin: 16px 0;
+    position: relative;
+  }}
+  .flame {{
+    font-size: 42px;
+    display: block;
+    animation: candleFlicker 0.35s infinite alternate;
+    transition: opacity 0.5s, transform 0.5s;
+  }}
+  .flame.blown {{
+    opacity: 0;
+    transform: translateY(-20px) scale(0.2);
+  }}
+  @keyframes candleFlicker {{
+    from {{ transform: scale(1) rotate(-3deg); }}
+    to {{ transform: scale(1.12) rotate(3deg); }}
+  }}
+  .big-cake {{ font-size: 92px; line-height: 1; }}
+
+  /* STEP 4: Rose Bouquet with Floating Tags */
+  .bouquet-wrap {{
     position: relative;
     width: 100%;
-    height: 380px;
-    border-radius: 20px;
-    overflow: hidden;
-    border: 2px solid var(--accent);
-    margin: 18px 0;
-    background: #000;
+    height: 280px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 10px 0;
   }}
-  .slide-img {{
+  .bouquet-center {{
+    font-size: 112px;
+    animation: heartbeat 2.4s infinite;
+    filter: drop-shadow(0 12px 24px rgba(255,77,141,0.4));
+  }}
+  .love-chip {{
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0;
-    transform: scale(1);
-    transition: opacity 1.2s ease-in-out;
-  }}
-  .slide-img.active {{
-    opacity: 1;
-    animation: kenBurns 7s ease-in-out forwards;
-  }}
-  @keyframes kenBurns {{
-    0% {{ transform: scale(1) translate(0, 0); }}
-    100% {{ transform: scale(1.14) translate(-1.5%, -1.5%); }}
-  }}
-  .slide-caption {{
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: linear-gradient(transparent, rgba(0,0,0,0.88));
-    color: var(--accent2);
-    padding: 24px 14px 12px;
-    font-size: 15px;
-    font-weight: 600;
+    background: rgba(255,255,255,0.92);
+    color: #1f0815;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 11px;
+    border-radius: 999px;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+    animation: popIn 0.6s ease;
   }}
 
-  /* Secret Message Reveal Box */
-  .secret-box {{
-    margin: 20px 0 10px;
-    padding: 16px;
-    border-radius: 18px;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid var(--accent);
+  /* STEP 5: Swipeable Sweet Moments Card Stack */
+  .photo-stage {{
+    width: 100%;
+    max-width: 330px;
+    background: #fff;
+    color: #18181b;
+    padding: 12px 12px 18px;
+    border-radius: 20px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.65);
+    cursor: pointer;
+    transition: transform 0.35s ease;
+    margin: 10px auto;
   }}
-  .secret-reveal {{
+  .photo-stage:active {{ transform: rotate(-2deg) scale(0.98); }}
+  .photo-stage img {{
+    width: 100%;
+    height: 290px;
+    object-fit: cover;
+    border-radius: 14px;
+    display: block;
+  }}
+  .polaroid-cap {{
     margin-top: 12px;
-    padding: 14px;
-    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 800;
+    color: #9d174d;
+  }}
+
+  /* STEP 6: Golden Envelope + Typewriter Letter */
+  .envelope-card {{
+    width: 270px;
+    height: 180px;
+    background: linear-gradient(135deg, #fce7f3, #fbcfe8);
+    border: 3px solid #d4af37;
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 15px 35px rgba(0,0,0,0.5);
+    margin: 18px auto;
+    animation: sway 2.5s infinite;
+  }}
+  .letter-sheet {{
+    width: 100%;
+    background: #fffbeb;
+    color: #1c1917;
+    border: 2px solid #d4af37;
+    border-radius: 18px;
+    padding: 20px 16px;
+    font-size: 16px;
+    line-height: 1.85;
+    text-align: left;
+    box-shadow: 0 14px 35px rgba(0,0,0,0.5);
+    white-space: pre-wrap;
+    min-height: 180px;
+  }}
+
+  /* STEP 7: One Last Thing Tap Gift Box */
+  .gift-tap-box {{
+    font-size: 98px;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.15s;
+    margin: 16px 0;
+  }}
+  .gift-tap-box:active {{ transform: scale(1.2) rotate(6deg); }}
+  .tap-badge {{
+    display: inline-block;
+    background: var(--accent);
+    color: #000;
+    font-weight: 800;
+    padding: 4px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+  }}
+  .secret-final {{
     background: rgba(0,0,0,0.45);
+    border: 1.5px solid var(--accent);
+    border-radius: 16px;
+    padding: 16px;
+    margin-top: 14px;
     color: var(--accent2);
     font-size: 16px;
     line-height: 1.7;
-    animation: fadeInScale 0.5s ease;
   }}
-
-  /* Full Memory Grid */
-  .gallery {{
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 14px;
-    margin-top: 18px;
-  }}
-  .photo-card {{
-    background: rgba(0,0,0,0.35);
-    border-radius: 16px;
-    overflow: hidden;
-    border: 1px solid rgba(255,255,255,0.12);
-    transition: transform 0.3s ease;
-  }}
-  .photo-card:hover {{ transform: scale(1.02); }}
-  .photo-card img {{ width: 100%; height: 240px; object-fit: cover; display: block; }}
-  .caption {{ padding: 10px; color: var(--accent2); font-size: 14px; }}
-  video {{ width: 100%; border-radius: 16px; margin-top: 16px; border: 1px solid var(--accent); }}
-  .footer {{ margin-top: 26px; font-size: 12px; color: var(--muted); letter-spacing: 1px; }}
+  video {{ width: 100%; border-radius: 14px; margin-top: 12px; border: 1px solid var(--accent); }}
   .hidden {{ display: none !important; }}
-  .err {{ color: #ff6b6b; margin-top: 10px; font-size: 14px; }}
+  .err {{ color: #ff6b6b; font-size: 13px; margin-top: 8px; }}
 </style>
 </head>
 <body>
 <div class="particles" id="particles"></div>
 
-<div class="container" id="lockBox">
-  <div class="badge">{occasion}</div>
-  <h1>For {recipient}</h1>
-  <p class="sub">Enter your secret passcode to unlock your musical keepsake</p>
-  <input type="password" id="pinInput" maxlength="8" inputmode="numeric" placeholder="••••">
-  <br>
-  <button class="btn" onclick="unlockGift()">✨ Unlock Surprise</button>
+<!-- Top Floating Music Selector (3 Romantic Indian Melodies + Custom MP3) -->
+<div class="music-float hidden" id="musicFloat"></div>
+<audio id="customAudioPlayer" loop class="hidden"></audio>
+
+<!-- STEP 0: HEART PADLOCK SCREEN -->
+<div class="stage-card" id="stepLock">
+  <div class="heart-lock">🔐💖</div>
+  <h2>Enter Passcode</h2>
+  <p class="sub">Something special is waiting for {recipient}</p>
+  <div class="pin-dots" id="pinDots"></div>
+  <div class="keypad" id="keypad"></div>
   <div class="err" id="errMsg"></div>
 </div>
 
-<div class="container hidden" id="giftBox">
-  <div class="badge">{occasion}</div>
-  <h1>For {recipient}</h1>
-
-  <!-- Music & 4 Welcome Sound Controls -->
-  <div class="music-bar">
-    <div style="font-size:13px;color:var(--accent2);" id="nowPlaying">🎵 Romantic Melody Ready</div>
-    <div class="track-pills" id="trackPills"></div>
-    <audio id="customAudioPlayer" controls style="width:100%;margin-top:10px;height:36px;" class="hidden"></audio>
+<!-- STEP 1: 3D DUCKLING COCONUT BIRTHDAY INTRO -->
+<div class="stage-card hidden" id="step1">
+  <div class="step-tag">✨ Special Surprise</div>
+  <div class="coconut-scene">
+    <div class="duck-hero">🐥</div>
+    <div class="mini-cake">🎂</div>
+    <div class="coconut-shell"></div>
   </div>
+  <h1>{occasion},<br>{recipient}! 🎉</h1>
+  <p class="sub">Are you excited for what's next?</p>
+  <button class="btn" onclick="goStep(2)">Yes, Show Me! 💖</button>
+</div>
 
-  <!-- Interactive Animated Envelope Letter -->
-  <div class="envelope-wrap" onclick="toggleEnvelope()">
-    <div class="envelope-box" id="envelopeCover">
-      <span class="envelope-icon">💌</span>
-      <strong style="color:var(--accent2);">Tap to Open Your Special Letter</strong>
-    </div>
-    <div class="letter-paper hidden" id="letterText" {dir_attr}></div>
+<!-- STEP 2: POP ALL 4 BALLOONS -->
+<div class="stage-card hidden" id="step2">
+  <div class="step-tag" id="balloonCount">0 / 4 Popped</div>
+  <h2>Pop all 4 balloons 🎈</h2>
+  <p class="sub">Tap each balloon to reveal a hidden message</p>
+  <div class="balloon-grid" id="balloonGrid"></div>
+  <button class="btn hidden" id="btnAfterBalloons" onclick="goStep(3)">Continue →</button>
+</div>
+
+<!-- STEP 3: BLOW THE CANDLE (MIC OR TAP) -->
+<div class="stage-card hidden" id="step3">
+  <div class="step-tag">Make A Wish</div>
+  <h2>Blow the candle, {recipient} 🕯️</h2>
+  <div class="cake-box">
+    <span class="flame" id="candleFlame">🔥</span>
+    <div class="big-cake">🎂</div>
   </div>
+  <p class="sub" id="candleSub">Blow into your phone mic or tap below</p>
+  <button class="btn" id="blowBtn" onclick="blowOutCandle()">💨 Blow Out Candle</button>
+  <button class="btn hidden" id="btnAfterCandle" onclick="goStep(4)">Next Surprise →</button>
+</div>
 
-  <!-- Animated Ken Burns Slideshow -->
-  <div class="slideshow-stage hidden" id="slideshowStage"></div>
-
-  <!-- Optional Video -->
-  <div id="mediaVideo"></div>
-
-  <!-- Secret Message Reveal -->
-  <div class="secret-box hidden" id="secretSection">
-    <button class="btn" onclick="revealSecret()">🔐 Tap to Reveal Secret Message</button>
-    <div class="secret-reveal hidden" id="secretText" {dir_attr}></div>
+<!-- STEP 4: ROSE BOUQUET WITH LOVE TAGS -->
+<div class="stage-card hidden" id="step4">
+  <div class="step-tag">Just For You</div>
+  <h2>Your Rose Bouquet 🌹</h2>
+  <div class="bouquet-wrap">
+    <div class="bouquet-center">💐</div>
+    <div class="love-chip" style="top:14px;left:10px;">Forever yours 🤍</div>
+    <div class="love-chip" style="top:18px;right:8px;">You make my world bright ✨</div>
+    <div class="love-chip" style="top:125px;left:2px;">You are my sunshine ☀️</div>
+    <div class="love-chip" style="bottom:35px;left:14px;">Lucky to have you 🥺</div>
+    <div class="love-chip" style="bottom:28px;right:10px;">My favorite person 💕</div>
   </div>
+  <button class="btn" onclick="goStep(5)">Continue →</button>
+</div>
 
-  <!-- Photo Grid -->
-  <div class="gallery" id="photoGallery"></div>
+<!-- STEP 5: SOME SWEET MOMENTS (SWIPEABLE PHOTO CARDS) -->
+<div class="stage-card hidden" id="step5">
+  <div class="step-tag" id="photoCounter">Photo 1</div>
+  <h2>Some Sweet Moments 📸</h2>
+  <p class="sub">Tap or swipe the card to see next memory</p>
+  <div class="photo-stage" id="photoStage" onclick="nextPhoto()">
+    <img id="activePhotoImg" src="">
+    <div class="polaroid-cap" id="activePhotoCap"></div>
+  </div>
+  <div id="videoHolder"></div>
+  <button class="btn" onclick="goStep(6)">Open My Letter 💌</button>
+</div>
 
-  <div class="footer">Crafted with love by {BRAND_NAME}</div>
+<!-- STEP 6: GOLDEN ENVELOPE & TYPEWRITER LETTER -->
+<div class="stage-card hidden" id="step6">
+  <div class="step-tag">From My Heart</div>
+  <h2>A Message For You 💌</h2>
+  <div class="envelope-card" id="envelopeCover" onclick="openTypewriterLetter()">
+    <div style="font-size:54px;">✉️</div>
+    <strong style="color:#9d174d;margin-top:8px;">Tap to Open Envelope</strong>
+  </div>
+  <div class="letter-sheet hidden" id="letterSheet" {dir_attr}></div>
+  <button class="btn hidden" id="btnAfterLetter" onclick="goStep(7)">One Last Surprise →</button>
+</div>
+
+<!-- STEP 7: ONE LAST THING (TAP GIFT BOX + SECRET MESSAGE) -->
+<div class="stage-card hidden" id="step7">
+  <div class="step-tag">Final Keepsake</div>
+  <h2>One Last Thing... 🎁</h2>
+  <p class="sub" id="tapPrompt">Tap the gift box 3 times to unlock!</p>
+  <div class="tap-badge" id="tapCounter">0 / 3 Taps</div>
+  <div class="gift-tap-box" id="giftTapBox" onclick="tapGiftBox()">🎁</div>
+  <div class="hidden" id="finalRevealBox">
+    <div style="font-size:64px;">🧸🎂🐰</div>
+    <h2 style="margin-top:8px;">Lots of love for you ❤️</h2>
+    <div class="secret-final hidden" id="secretFinalText" {dir_attr}></div>
+    <button class="btn" onclick="goStep(1)">↻ Replay Surprise</button>
+    <div style="margin-top:14px;font-size:11px;color:var(--muted);">Crafted with love by {BRAND_NAME}</div>
+  </div>
 </div>
 
 <script>
 const EXPIRY = new Date("{expiry_iso}");
 const PAYLOAD = {payload_json_str};
+let GIFT_DATA = null;
+let enteredPin = "";
+const PIN_LEN = 4;
 
-// Floating Hearts / Sparkles Background
-(function spawnParticles() {{
+// Spawn Floating Hearts
+(function() {{
   const box = document.getElementById("particles");
-  const icons = ["✦", "♥", "✨", "❖"];
+  const icons = ["♥", "✦", "✨", "🌸"];
   for (let i = 0; i < 18; i++) {{
     const el = document.createElement("div");
     el.className = "particle";
     el.textContent = icons[i % icons.length];
     el.style.left = Math.random() * 100 + "%";
-    el.style.fontSize = (12 + Math.random() * 14) + "px";
-    el.style.animationDuration = (7 + Math.random() * 9) + "s";
-    el.style.animationDelay = (Math.random() * 5) + "s";
+    el.style.fontSize = (13 + Math.random() * 14) + "px";
+    el.style.animationDuration = (7 + Math.random() * 8) + "s";
+    el.style.animationDelay = (Math.random() * 4) + "s";
     box.appendChild(el);
   }}
 }})();
 
 // ==========================================
-// 4 WELCOME SOUNDS + 3 ROMANTIC MELODY ENGINE (Web Audio API)
+// AUDIO ENGINE: 4 WELCOME SOUNDS + HAPPY BIRTHDAY + 3 INDIAN MELODIES
 // ==========================================
 let audioCtx = null;
 let melodyTimer = null;
 
 function ensureAudio() {{
-  if (!audioCtx) {{
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  }}
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
 }}
 
-// 4 Welcome / Interactive Sound Effects
-function playWelcomeSound(type) {{
+function playFx(type) {{
   try {{
     ensureAudio();
     const now = audioCtx.currentTime;
-    const patterns = {{
-      1: [523.25, 659.25, 783.99, 1046.50], // Welcome Chime
-      2: [440, 554.37, 659.25, 880],       // Envelope Open Sparkle
-      3: [587.33, 739.99, 880, 1174.66],   // Secret Reveal Magic
-      4: [659.25, 783.99]                  // Gentle Slide Swoosh
+    const fxMap = {{
+      unlock: [523.25, 659.25, 783.99, 1046.5],
+      pop: [780, 1180],
+      sparkle: [587.33, 739.99, 880, 1174.66],
+      bday: [261.63, 261.63, 293.66, 261.63, 349.23, 329.63]
     }};
-    const notes = patterns[type] || patterns[1];
-    notes.forEach((freq, idx) => {{
+    const notes = fxMap[type] || fxMap.unlock;
+    notes.forEach((f, i) => {{
       const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.11 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.55);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + idx * 0.11);
-      osc.stop(now + idx * 0.11 + 0.6);
+      const g = audioCtx.createGain();
+      osc.type = type === "pop" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(f, now + i * 0.13);
+      g.gain.setValueAtTime(0.001, now + i * 0.13);
+      g.gain.exponentialRampToValueAtTime(0.15, now + i * 0.13 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.13 + 0.45);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(now + i * 0.13);
+      osc.stop(now + i * 0.13 + 0.5);
     }});
   }} catch (e) {{}}
 }}
 
-// 3 Built-in Indian Romantic / Wedding Melodies
-const BUILTIN_MELODIES = [
+const MELODIES = [
   {{
-    name: "🎶 Chahoge Tum Jaisa (Romantic)",
-    tempo: 420,
-    notes: [329.63, 392.00, 440.00, 493.88, 523.25, 493.88, 440.00, 392.00, 349.23, 392.00, 440.00, 392.00, 329.63]
+    name: "🎶 Bin Tere Ye Jahan",
+    tempo: 410,
+    notes: [329.63, 392.0, 440.0, 493.88, 523.25, 493.88, 440.0, 392.0, 349.23, 392.0, 440.0, 392.0, 329.63]
   }},
   {{
-    name: "🎶 Royal Wedding Sitar",
-    tempo: 360,
-    notes: [293.66, 369.99, 440.00, 493.88, 587.33, 554.37, 493.88, 440.00, 369.99, 440.00, 329.63, 293.66]
+    name: "🎶 Chahoge Tum Jaisa",
+    tempo: 440,
+    notes: [293.66, 369.99, 440.0, 493.88, 587.33, 554.37, 493.88, 440.0, 369.99, 440.0, 329.63, 293.66]
   }},
   {{
-    name: "🎶 Dil Ki Dhadkan (Soft Piano)",
-    tempo: 480,
-    notes: [261.63, 329.63, 392.00, 493.88, 523.25, 493.88, 392.00, 329.63, 293.66, 349.23, 440.00, 392.00]
+    name: "🎶 Royal Romantic Piano",
+    tempo: 470,
+    notes: [261.63, 329.63, 392.0, 493.88, 523.25, 493.88, 392.0, 329.63, 293.66, 349.23, 440.0, 392.0]
   }}
 ];
 
-function stopAllMusic() {{
-  if (melodyTimer) {{
-    clearInterval(melodyTimer);
-    melodyTimer = null;
-  }}
-  const player = document.getElementById("customAudioPlayer");
-  player.pause();
+function stopMusic() {{
+  if (melodyTimer) {{ clearInterval(melodyTimer); melodyTimer = null; }}
+  document.getElementById("customAudioPlayer").pause();
 }}
 
-function startBuiltinMelody(idx) {{
-  stopAllMusic();
+function startMelody(idx) {{
+  stopMusic();
   ensureAudio();
-  const track = BUILTIN_MELODIES[idx] || BUILTIN_MELODIES[0];
-  document.getElementById("nowPlaying").textContent = "Playing: " + track.name;
+  const tr = MELODIES[idx] || MELODIES[0];
   let step = 0;
   melodyTimer = setInterval(() => {{
     try {{
-      const freq = track.notes[step % track.notes.length];
+      const f = tr.notes[step % tr.notes.length];
       const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
+      const g = audioCtx.createGain();
       osc.type = "triangle";
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + (track.tempo / 1000) * 1.3);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
+      osc.frequency.setValueAtTime(f, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(0.08, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
       osc.start(now);
-      osc.stop(now + (track.tempo / 1000) * 1.35);
+      osc.stop(now + 0.55);
       step++;
     }} catch (e) {{}}
-  }}, track.tempo);
+  }}, tr.tempo);
 }}
 
-function setupMusicControls(customAudios, defaultSong) {{
-  const pillsBox = document.getElementById("trackPills");
+function initMusicBar(customAudios) {{
+  const bar = document.getElementById("musicFloat");
   const player = document.getElementById("customAudioPlayer");
-  pillsBox.innerHTML = "";
+  bar.classList.remove("hidden");
+  bar.innerHTML = "";
+  const tracks = [];
+  (customAudios || []).forEach(a => tracks.push({{ type: "file", title: "🎵 " + a.title, src: a.src }}));
+  MELODIES.forEach((m, i) => tracks.push({{ type: "synth", title: m.name, idx: i }}));
 
-  const allTracks = [];
-  (customAudios || []).forEach((a) => allTracks.push({{ type: "file", title: "🎵 " + a.title, src: a.src }}));
-  BUILTIN_MELODIES.forEach((m, i) => allTracks.push({{ type: "synth", title: m.name, idx: i }}));
-
-  allTracks.forEach((tr) => {{
-    const btn = document.createElement("button");
-    btn.className = "pill";
-    btn.textContent = tr.title;
-    btn.onclick = () => {{
+  tracks.forEach((tr) => {{
+    const b = document.createElement("button");
+    b.className = "pill";
+    b.textContent = tr.title;
+    b.onclick = () => {{
       document.querySelectorAll(".pill").forEach(p => p.classList.remove("active"));
-      btn.classList.add("active");
+      b.classList.add("active");
       if (tr.type === "file") {{
-        stopAllMusic();
-        player.classList.remove("hidden");
+        stopMusic();
         player.src = tr.src;
         player.play().catch(() => {{}});
-        document.getElementById("nowPlaying").textContent = "Playing: " + tr.title;
       }} else {{
-        player.classList.add("hidden");
-        startBuiltinMelody(tr.idx);
+        startMelody(tr.idx);
       }}
     }};
-    pillsBox.appendChild(btn);
+    bar.appendChild(b);
   }});
+  if (bar.firstChild) bar.firstChild.click();
+}}
 
-  if (pillsBox.firstChild) {{
-    pillsBox.firstChild.click();
+// ==========================================
+// KEYPAD & DECRYPTION
+// ==========================================
+function renderKeypad() {{
+  const dots = document.getElementById("pinDots");
+  dots.innerHTML = "";
+  for (let i = 0; i < PIN_LEN; i++) {{
+    const d = document.createElement("div");
+    d.className = "pin-box";
+    d.textContent = enteredPin[i] ? "•" : "";
+    dots.appendChild(d);
   }}
 }}
 
-function toggleEnvelope() {{
-  const letter = document.getElementById("letterText");
-  if (letter.classList.contains("hidden")) {{
-    playWelcomeSound(2);
-    letter.classList.remove("hidden");
-  }} else {{
-    letter.classList.add("hidden");
-  }}
-}}
-
-function revealSecret() {{
-  playWelcomeSound(3);
-  document.getElementById("secretText").classList.remove("hidden");
-}}
+(function buildKeypad() {{
+  renderKeypad();
+  const pad = document.getElementById("keypad");
+  const keys = ["1","2","3","4","5","6","7","8","9","⌫","0","✓"];
+  keys.forEach(k => {{
+    const btn = document.createElement("button");
+    btn.className = "key-btn";
+    btn.textContent = k;
+    btn.onclick = () => {{
+      if (k === "⌫") {{
+        enteredPin = enteredPin.slice(0, -1);
+        renderKeypad();
+      }} else if (k === "✓") {{
+        tryUnlock();
+      }} else if (enteredPin.length < 8) {{
+        enteredPin += k;
+        renderKeypad();
+        if (enteredPin.length === PIN_LEN) tryUnlock();
+      }}
+    }};
+    pad.appendChild(btn);
+  }});
+}})();
 
 function b64ToBytes(b64) {{
   const bin = atob(b64);
@@ -921,59 +1135,7 @@ function b64ToBytes(b64) {{
   return arr;
 }}
 
-function renderContent(data) {{
-  playWelcomeSound(1);
-  document.getElementById("lockBox").classList.add("hidden");
-  document.getElementById("giftBox").classList.remove("hidden");
-  document.getElementById("letterText").textContent = data.letter || "";
-
-  setupMusicControls(data.audios || [], data.song || "1");
-
-  if (data.secret) {{
-    document.getElementById("secretSection").classList.remove("hidden");
-    document.getElementById("secretText").textContent = data.secret;
-  }}
-
-  if (data.video) {{
-    document.getElementById("mediaVideo").innerHTML =
-      `<video controls playsinline src="${{data.video}}"></video>`;
-  }}
-
-  const photos = data.photos || [];
-  const captions = data.captions || [];
-  const stage = document.getElementById("slideshowStage");
-  const gal = document.getElementById("photoGallery");
-  gal.innerHTML = "";
-
-  if (photos.length > 0) {{
-    stage.classList.remove("hidden");
-    stage.innerHTML = photos.map((src, i) => `
-      <img src="${{src}}" class="slide-img ${{i === 0 ? 'active' : ''}}" id="slide_${{i}}">
-    `).join("") + `<div class="slide-caption" id="slideCap">${{captions[0] || "Precious Memory #1"}}</div>`;
-
-    if (photos.length > 1) {{
-      let cur = 0;
-      setInterval(() => {{
-        document.getElementById("slide_" + cur).classList.remove("active");
-        cur = (cur + 1) % photos.length;
-        document.getElementById("slide_" + cur).classList.add("active");
-        document.getElementById("slideCap").textContent = captions[cur] || `Precious Memory #${{cur + 1}}`;
-        playWelcomeSound(4);
-      }}, 4500);
-    }}
-  }}
-
-  photos.forEach((src, i) => {{
-    const cap = captions[i] || "";
-    const div = document.createElement("div");
-    div.className = "photo-card";
-    div.innerHTML = `<img src="${{src}}" loading="lazy">` + (cap ? `<div class="caption">${{cap}}</div>` : "");
-    gal.appendChild(div);
-  }});
-}}
-
-async function unlockGift() {{
-  const pin = document.getElementById("pinInput").value.trim();
+async function tryUnlock() {{
   const err = document.getElementById("errMsg");
   err.textContent = "";
   try {{
@@ -981,7 +1143,7 @@ async function unlockGift() {{
     const iv = b64ToBytes(PAYLOAD.iv);
     const cipher = b64ToBytes(PAYLOAD.data);
     const enc = new TextEncoder();
-    const keyMat = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveKey"]);
+    const keyMat = await crypto.subtle.importKey("raw", enc.encode(enteredPin), "PBKDF2", false, ["deriveKey"]);
     const key = await crypto.subtle.deriveKey(
       {{ name: "PBKDF2", salt: salt, iterations: 100000, hash: "SHA-256" }},
       keyMat,
@@ -990,20 +1152,177 @@ async function unlockGift() {{
       ["decrypt"]
     );
     const plain = await crypto.subtle.decrypt({{ name: "AES-GCM", iv: iv }}, key, cipher);
-    const obj = JSON.parse(new TextDecoder().decode(plain));
-    renderContent(obj);
+    GIFT_DATA = JSON.parse(new TextDecoder().decode(plain));
+    startExperience();
   }} catch (e) {{
-    err.textContent = "Incorrect passcode. Please try again.";
+    err.textContent = "Wrong passcode! Try again.";
+    enteredPin = "";
+    renderKeypad();
+  }}
+}}
+
+function startExperience() {{
+  playFx("bday");
+  initMusicBar(GIFT_DATA.audios || []);
+  setupBalloons();
+  setupPhotos();
+  goStep(1);
+}}
+
+function goStep(num) {{
+  document.querySelectorAll(".stage-card").forEach(c => c.classList.add("hidden"));
+  document.getElementById("step" + num).classList.remove("hidden");
+  playFx("sparkle");
+  if (num === 3) startMicCandleListener();
+}}
+
+// STEP 2: 4 Balloons
+let poppedCount = 0;
+function setupBalloons() {{
+  poppedCount = 0;
+  document.getElementById("balloonCount").textContent = "0 / 4 Popped";
+  document.getElementById("btnAfterBalloons").classList.add("hidden");
+  const grid = document.getElementById("balloonGrid");
+  grid.innerHTML = "";
+  const items = [
+    {{ word: "You", color: "#38bdf8" }},
+    {{ word: "are", color: "#fb7185" }},
+    {{ word: "so", color: "#34d399" }},
+    {{ word: "special 💖", color: "#c084fc" }}
+  ];
+  items.forEach((it) => {{
+    const slot = document.createElement("div");
+    slot.className = "balloon-slot";
+    slot.innerHTML = `<div class="balloon" style="background:${{it.color}};color:${{it.color}};">🎈</div>`;
+    slot.onclick = () => {{
+      if (slot.dataset.done) return;
+      slot.dataset.done = "1";
+      playFx("pop");
+      slot.innerHTML = `<div class="revealed-word">${{it.word}}</div>`;
+      poppedCount++;
+      document.getElementById("balloonCount").textContent = `${{poppedCount}} / 4 Popped`;
+      if (poppedCount === 4) {{
+        document.getElementById("btnAfterBalloons").classList.remove("hidden");
+      }}
+    }};
+    grid.appendChild(slot);
+  }});
+}}
+
+// STEP 3: Blow Candle (Mic + Button)
+let candleBlown = false;
+function blowOutCandle() {{
+  if (candleBlown) return;
+  candleBlown = true;
+  playFx("sparkle");
+  document.getElementById("candleFlame").classList.add("blown");
+  document.getElementById("candleSub").textContent = "✨ Close your eyes & make a wish! ✨";
+  document.getElementById("blowBtn").classList.add("hidden");
+  document.getElementById("btnAfterCandle").classList.remove("hidden");
+}}
+
+function startMicCandleListener() {{
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  navigator.mediaDevices.getUserMedia({{ audio: true }}).then(stream => {{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const check = setInterval(() => {{
+      if (candleBlown) {{
+        clearInterval(check);
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }}
+      analyser.getByteFrequencyData(data);
+      const avg = data.reduce((a, b) => a + b, 0) / data.length;
+      if (avg > 58) blowOutCandle();
+    }}, 150);
+  }}).catch(() => {{}});
+}}
+
+// STEP 5: Swipeable Photo Cards
+let photoIdx = 0;
+function setupPhotos() {{
+  const photos = (GIFT_DATA && GIFT_DATA.photos) || [];
+  if (GIFT_DATA && GIFT_DATA.video) {{
+    document.getElementById("videoHolder").innerHTML = `<video controls playsinline src="${{GIFT_DATA.video}}"></video>`;
+  }}
+  if (photos.length === 0) {{
+    document.getElementById("photoStage").classList.add("hidden");
+    return;
+  }}
+  photoIdx = 0;
+  showPhoto(0);
+}}
+
+function showPhoto(i) {{
+  const photos = GIFT_DATA.photos || [];
+  const caps = GIFT_DATA.captions || [];
+  if (!photos.length) return;
+  photoIdx = i % photos.length;
+  document.getElementById("activePhotoImg").src = photos[photoIdx];
+  document.getElementById("activePhotoCap").textContent = caps[photoIdx] || `${{GIFT_DATA.occasion}} 🎂`;
+  document.getElementById("photoCounter").textContent = `Memory ${{photoIdx + 1}} of ${{photos.length}}`;
+}}
+
+function nextPhoto() {{
+  playFx("pop");
+  showPhoto(photoIdx + 1);
+}}
+
+// STEP 6: Envelope + Typewriter Letter
+let letterOpened = false;
+function openTypewriterLetter() {{
+  if (letterOpened) return;
+  letterOpened = true;
+  playFx("sparkle");
+  document.getElementById("envelopeCover").classList.add("hidden");
+  const sheet = document.getElementById("letterSheet");
+  sheet.classList.remove("hidden");
+  const fullText = (GIFT_DATA && GIFT_DATA.letter) || "";
+  let idx = 0;
+  sheet.textContent = "";
+  const timer = setInterval(() => {{
+    sheet.textContent += fullText.charAt(idx);
+    idx++;
+    if (idx >= fullText.length) {{
+      clearInterval(timer);
+      document.getElementById("btnAfterLetter").classList.remove("hidden");
+    }}
+  }}, 28);
+}}
+
+// STEP 7: Tap Gift 3 Times + Secret Message
+let giftTaps = 0;
+function tapGiftBox() {{
+  giftTaps++;
+  playFx("pop");
+  document.getElementById("tapCounter").textContent = `${{Math.min(3, giftTaps)}} / 3 Taps`;
+  if (giftTaps >= 3) {{
+    playFx("unlock");
+    document.getElementById("giftTapBox").classList.add("hidden");
+    document.getElementById("tapCounter").classList.add("hidden");
+    document.getElementById("tapPrompt").classList.add("hidden");
+    document.getElementById("finalRevealBox").classList.remove("hidden");
+    if (GIFT_DATA && GIFT_DATA.secret) {{
+      const sec = document.getElementById("secretFinalText");
+      sec.classList.remove("hidden");
+      sec.textContent = "🔐 Secret Note: " + GIFT_DATA.secret;
+    }}
   }}
 }}
 
 window.addEventListener("DOMContentLoaded", () => {{
   if (new Date() > EXPIRY) {{
-    document.getElementById("lockBox").innerHTML = "<h1>Link Expired</h1><p class='sub'>This keepsake link is no longer active.</p>";
+    document.getElementById("stepLock").innerHTML = "<h2>Link Expired</h2><p class='sub'>This keepsake link is no longer active.</p>";
     return;
   }}
   if (!PAYLOAD.encrypted) {{
-    renderContent(PAYLOAD);
+    GIFT_DATA = PAYLOAD;
+    startExperience();
   }}
 }});
 </script>
@@ -1020,13 +1339,13 @@ def handle_admin_command(text, state):
 
     if low == "!help":
         help_msg = (
-            "**Auto Empires QR Gift Bot — Deluxe Guide**\n"
+            "**Auto Empires QR Gift Bot — Interactive 3D & HeartCraft Guide**\n"
             "Send photos (up to 15 JPG/PNG/HEIC) + up to 3 MP3 songs + optional MP4 with:\n"
             "```text\n"
             "Name: Client Name\n"
             "Occasion: Happy Birthday\n"
             "Theme: Rose\n"
-            "PIN: 1234\n"
+            "PIN: 2110\n"
             "Days: 45\n"
             "AI Letter: Urdu\n"
             "Secret: Your hidden secret message here\n"
@@ -1140,7 +1459,6 @@ def main():
             "occasion": order["occasion"],
             "letter": letter,
             "secret": order["secret"],
-            "song": order["song"],
             "photos": photos,
             "captions": order["captions"],
             "audios": audios,
@@ -1181,7 +1499,7 @@ def main():
 
         pin_info = f"🔐 **PIN:** `{order['pin']}`" if order["pin"] else "🔓 **PIN:** None (Open Link)"
         reply_text = (
-            f"✅ **Deluxe QR Gift Pack Ready for {order['name']}!**\n"
+            f"✅ **3D Interactive QR Gift Pack Ready for {order['name']}!**\n"
             f"🔗 **Live Link:** {gift_url}\n"
             f"{pin_info} | 🎨 **Theme:** `{order['theme'].title()}` | ⏳ **Valid:** `{order['days']} days`\n"
             f"🆔 **Slug:** `{slug}`"
