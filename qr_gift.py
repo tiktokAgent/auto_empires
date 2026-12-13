@@ -44,7 +44,7 @@ REPO_SONGS = [
 
 HEADERS = {
     "Authorization": f"Bot {DISCORD_TOKEN}",
-    "User-Agent": "AutoEmpiresQRBot/4.5"
+    "User-Agent": "AutoEmpiresQRBot/5.0"
 }
 
 THEMES = {
@@ -228,6 +228,20 @@ def generate_ai_letter(name, occasion, lang="English"):
 
 
 # ==========================================
+# OCCASION MODE DETECTOR
+# ==========================================
+def detect_occasion_mode(occasion_text):
+    low = occasion_text.lower()
+    if any(w in low for w in ("birth", "bday", "janam", "salgirah")):
+        return "birthday"
+    if any(w in low for w in ("wed", "nikah", "shadi", "shaadi", "anniv", "engage", "mangni", "mehndi", "barat", "walima")):
+        return "wedding"
+    if any(w in low for w in ("eid", "ramadan", "mubarak")):
+        return "eid"
+    return "love"
+
+
+# ==========================================
 # ORDER PARSER & SLUG HELPER
 # ==========================================
 def make_slug(name):
@@ -241,7 +255,7 @@ def make_slug(name):
 def parse_order(text):
     data = {
         "name": "",
-        "occasion": "Happy Birthday",
+        "occasion": "Special Surprise",
         "theme": "rose",
         "pin": "",
         "days": 45,
@@ -455,12 +469,59 @@ def generate_qr_pack(gift_url, recipient, occasion, theme_key, has_pin, slug):
 
 
 # ==========================================
-# ULTIMATE INTERACTIVE 3D + HEARTCRAFT + 4-SONG HTML BUILDER
+# SMART OCCASION-ADAPTIVE INTERACTIVE HTML BUILDER
 # ==========================================
-def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_json_str, is_urdu):
+def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_json_str, is_urdu, mode):
     th = THEMES[theme_key]
     dir_attr = 'dir="rtl"' if is_urdu else 'dir="ltr"'
     repo_songs_json = json.dumps(REPO_SONGS, ensure_ascii=False)
+
+    # Dynamic Scene Configuration based on Occasion Mode
+    if mode == "birthday":
+        hero_emoji = "🐥"
+        hero_prop = "🎂"
+        step3_tag = "Make A Wish"
+        step3_title = f"Blow the candle, {recipient} 🕯️"
+        step3_icon_off = "🔥"
+        step3_base = "🎂"
+        step3_sub = "Blow into your phone mic or tap below"
+        step3_btn = "💨 Blow Out Candle"
+        step3_done = "✨ Close your eyes & make a wish! ✨"
+        final_trio = "🧸🎂🐰"
+    elif mode == "wedding":
+        hero_emoji = "💍"
+        hero_prop = "💞"
+        step3_tag = "Forever Together"
+        step3_title = f"Light the Love Rings, {recipient} ✨"
+        step3_icon_off = "✨"
+        step3_base = "💍"
+        step3_sub = "Tap below to bless this beautiful bond"
+        step3_btn = "💖 Illuminate Our Bond"
+        step3_done = "✨ May your journey together always shine! ✨"
+        final_trio = "💍💐🕊️"
+    elif mode == "eid":
+        hero_emoji = "🌙"
+        hero_prop = "✨"
+        step3_tag = "Eid Mubarak"
+        step3_title = f"Light the Eid Lantern, {recipient} 🏮"
+        step3_icon_off = "✨"
+        step3_base = "🏮"
+        step3_sub = "Tap below to illuminate the Eid lantern"
+        step3_btn = "✨ Light Eid Lantern"
+        step3_done = "🌙 Eid Mubarak! May peace & joy fill your home! 🌙"
+        final_trio = "🌙🕌✨"
+    else:
+        hero_emoji = "🧸"
+        hero_prop = "💖"
+        step3_tag = "From The Heart"
+        step3_title = f"Light Up My Heart, {recipient} 💓"
+        step3_icon_off = "✨"
+        step3_base = "💝"
+        step3_sub = "Tap below to send a spark of love"
+        step3_btn = "💖 Tap to Light Up"
+        step3_done = "✨ You make every single moment magical! ✨"
+        final_trio = "🧸💖🌹"
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -657,7 +718,7 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   }}
   .key-btn:active {{ background: var(--accent); color: #000; }}
 
-  /* STEP 1: 3D Animated Duckling Coconut Reveal */
+  /* STEP 1: 3D Animated Intro */
   .coconut-scene {{
     position: relative;
     width: 230px;
@@ -683,8 +744,8 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   .coconut-shell {{
     width: 185px;
     height: 64px;
-    background: linear-gradient(180deg, #3b7a3e, #1e4620);
-    border: 4px solid #d9f99d;
+    background: linear-gradient(180deg, var(--accent), var(--card));
+    border: 3px solid var(--accent2);
     border-radius: 0 0 95px 95px;
     margin-top: -14px;
     box-shadow: 0 12px 25px rgba(0,0,0,0.6);
@@ -738,7 +799,7 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
     animation: popIn 0.4s ease;
   }}
 
-  /* STEP 3: Blow Candle */
+  /* STEP 3: Interactive Wish / Candle / Lantern */
   .cake-box {{ margin: 14px 0; }}
   .flame {{
     font-size: 42px;
@@ -747,6 +808,7 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
     transition: opacity 0.5s, transform 0.5s;
   }}
   .flame.blown {{ opacity: 0; transform: translateY(-20px) scale(0.2); }}
+  .flame.glowing {{ transform: scale(1.45); filter: drop-shadow(0 0 20px gold); }}
   @keyframes candleFlicker {{
     from {{ transform: scale(1) rotate(-3deg); }}
     to {{ transform: scale(1.12) rotate(3deg); }}
@@ -889,12 +951,12 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   <div class="err" id="errMsg"></div>
 </div>
 
-<!-- STEP 1: 3D DUCKLING COCONUT BIRTHDAY INTRO -->
+<!-- STEP 1: OCCASION-ADAPTIVE 3D INTRO -->
 <div class="stage-card hidden" id="step1">
   <div class="step-tag">✨ Special Surprise</div>
   <div class="coconut-scene">
-    <div class="duck-hero">🐥</div>
-    <div class="mini-cake">🎂</div>
+    <div class="duck-hero">{hero_emoji}</div>
+    <div class="mini-cake">{hero_prop}</div>
     <div class="coconut-shell"></div>
   </div>
   <h1>{occasion},<br>{recipient}! 🎉</h1>
@@ -911,16 +973,16 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   <button class="btn hidden" id="btnAfterBalloons" onclick="goStep(3)">Continue →</button>
 </div>
 
-<!-- STEP 3: BLOW THE CANDLE -->
+<!-- STEP 3: OCCASION-ADAPTIVE WISH / CANDLE / LANTERN -->
 <div class="stage-card hidden" id="step3">
-  <div class="step-tag">Make A Wish</div>
-  <h2>Blow the candle, {recipient} 🕯️</h2>
+  <div class="step-tag">{step3_tag}</div>
+  <h2>{step3_title}</h2>
   <div class="cake-box">
-    <span class="flame" id="candleFlame">🔥</span>
-    <div class="big-cake">🎂</div>
+    <span class="flame" id="candleFlame">{step3_icon_off}</span>
+    <div class="big-cake">{step3_base}</div>
   </div>
-  <p class="sub" id="candleSub">Blow into your phone mic or tap below</p>
-  <button class="btn" id="blowBtn" onclick="blowOutCandle()">💨 Blow Out Candle</button>
+  <p class="sub" id="candleSub">{step3_sub}</p>
+  <button class="btn" id="blowBtn" onclick="completeStep3()">{step3_btn}</button>
   <button class="btn hidden" id="btnAfterCandle" onclick="goStep(4)">Next Surprise →</button>
 </div>
 
@@ -972,7 +1034,7 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
   <div class="tap-badge" id="tapCounter">0 / 3 Taps</div>
   <div class="gift-tap-box" id="giftTapBox" onclick="tapGiftBox()">🎁</div>
   <div class="hidden" id="finalRevealBox">
-    <div style="font-size:62px;">🧸🎂🐰</div>
+    <div style="font-size:62px;">{final_trio}</div>
     <h2 style="margin-top:8px;">Lots of love for you ❤️</h2>
     <div class="secret-final hidden" id="secretFinalText" {dir_attr}></div>
     <button class="btn" onclick="goStep(1)">↻ Replay Surprise</button>
@@ -984,6 +1046,7 @@ def build_gift_html(slug, recipient, occasion, theme_key, expiry_iso, payload_js
 const EXPIRY = new Date("{expiry_iso}");
 const PAYLOAD = {payload_json_str};
 const REPO_SONGS = {repo_songs_json};
+const OCCASION_MODE = "{mode}";
 let GIFT_DATA = null;
 let enteredPin = "";
 const PIN_LEN = 4;
@@ -1005,7 +1068,7 @@ const PIN_LEN = 4;
 }})();
 
 // ==========================================
-// LOUD HAPPY BIRTHDAY + 4 WELCOME SOUND FX + 4-SONG MP3 PLAYER
+// OCCASION-AWARE WELCOME CHIME + 4-SONG MP3 PLAYER
 // ==========================================
 let audioCtx = null;
 
@@ -1014,16 +1077,19 @@ function ensureAudio() {{
   if (audioCtx.state === "suspended") audioCtx.resume();
 }}
 
-function playHappyBirthdayChime() {{
+function playWelcomeMelody() {{
   try {{
     ensureAudio();
     const now = audioCtx.currentTime;
-    // Full Happy Birthday To You first two phrases
-    const notes = [
+    // Play Happy Birthday ONLY if mode === "birthday"; otherwise play Royal Romantic Chime
+    const notes = OCCASION_MODE === "birthday" ? [
       [261.63, 0.0, 0.28], [261.63, 0.30, 0.28], [293.66, 0.62, 0.52],
       [261.63, 1.18, 0.52], [349.23, 1.74, 0.52], [329.63, 2.30, 0.90],
       [261.63, 3.30, 0.28], [261.63, 3.60, 0.28], [293.66, 3.92, 0.52],
       [261.63, 4.48, 0.52], [392.00, 5.04, 0.52], [349.23, 5.60, 0.95]
+    ] : [
+      [329.63, 0.0, 0.35], [392.00, 0.38, 0.35], [493.88, 0.76, 0.45],
+      [523.25, 1.25, 0.65], [659.25, 1.95, 0.85], [783.99, 2.85, 1.10]
     ];
     notes.forEach(([freq, offset, dur]) => {{
       const osc = audioCtx.createOscillator();
@@ -1038,7 +1104,10 @@ function playHappyBirthdayChime() {{
       osc.start(now + offset);
       osc.stop(now + offset + dur + 0.05);
     }});
-  }} catch (e) {{}}
+    return OCCASION_MODE === "birthday" ? 6200 : 3800;
+  }} catch (e) {{
+    return 1000;
+  }}
 }}
 
 function playFx(type) {{
@@ -1096,7 +1165,7 @@ function setupSongSelector(customAudios, defaultSongId) {{
         document.getElementById("nowPlayingLabel").textContent = "🎶 Playing: " + s.title;
         document.getElementById("playPauseBtn").textContent = "⏸ Pause";
       }}).catch(() => {{
-        document.getElementById("nowPlayingLabel").textContent = "👉 Tap Play to start: " + s.title;
+        document.getElementById("nowPlayingLabel").textContent = "👉 Tap Play: " + s.title;
         document.getElementById("playPauseBtn").textContent = "▶ Play";
       }});
     }};
@@ -1106,10 +1175,9 @@ function setupSongSelector(customAudios, defaultSongId) {{
     }}
   }});
 
-  // Start Happy Birthday chime first, then auto-start selected MP3 song after 6.2s
-  playHappyBirthdayChime();
+  const delay = playWelcomeMelody();
   if (activeBtn) {{
-    setTimeout(() => activeBtn.click(), 6200);
+    setTimeout(() => activeBtn.click(), delay);
   }}
 }}
 
@@ -1213,7 +1281,7 @@ function goStep(num, silent) {{
   document.querySelectorAll(".stage-card").forEach(c => c.classList.add("hidden"));
   document.getElementById("step" + num).classList.remove("hidden");
   if (!silent) playFx("sparkle");
-  if (num === 3) startMicCandleListener();
+  if (num === 3 && OCCASION_MODE === "birthday") startMicCandleListener();
 }}
 
 // STEP 2: 4 Balloons
@@ -1249,14 +1317,19 @@ function setupBalloons() {{
   }});
 }}
 
-// STEP 3: Blow Candle
-let candleBlown = false;
-function blowOutCandle() {{
-  if (candleBlown) return;
-  candleBlown = true;
+// STEP 3: Occasion-Adaptive Action (Blow Candle OR Light Lantern/Rings)
+let step3Done = false;
+function completeStep3() {{
+  if (step3Done) return;
+  step3Done = true;
   playFx("sparkle");
-  document.getElementById("candleFlame").classList.add("blown");
-  document.getElementById("candleSub").textContent = "✨ Close your eyes & make a wish! ✨";
+  const flame = document.getElementById("candleFlame");
+  if (OCCASION_MODE === "birthday") {{
+    flame.classList.add("blown");
+  }} else {{
+    flame.classList.add("glowing");
+  }}
+  document.getElementById("candleSub").textContent = "{step3_done}";
   document.getElementById("blowBtn").classList.add("hidden");
   document.getElementById("btnAfterCandle").classList.remove("hidden");
 }}
@@ -1271,14 +1344,14 @@ function startMicCandleListener() {{
     src.connect(analyser);
     const data = new Uint8Array(analyser.frequencyBinCount);
     const check = setInterval(() => {{
-      if (candleBlown) {{
+      if (step3Done) {{
         clearInterval(check);
         stream.getTracks().forEach(t => t.stop());
         return;
       }}
       analyser.getByteFrequencyData(data);
       const avg = data.reduce((a, b) => a + b, 0) / data.length;
-      if (avg > 58) blowOutCandle();
+      if (avg > 58) completeStep3();
     }}, 150);
   }}).catch(() => {{}});
 }}
@@ -1304,7 +1377,7 @@ function showPhoto(i) {{
   if (!photos.length) return;
   photoIdx = i % photos.length;
   document.getElementById("activePhotoImg").src = photos[photoIdx];
-  document.getElementById("activePhotoCap").textContent = caps[photoIdx] || `${{GIFT_DATA.occasion}} 🎂`;
+  document.getElementById("activePhotoCap").textContent = caps[photoIdx] || `${{GIFT_DATA.occasion}} ✨`;
   document.getElementById("photoCounter").textContent = `Memory ${{photoIdx + 1}} of ${{photos.length}}`;
 }}
 
@@ -1380,11 +1453,11 @@ def handle_admin_command(text, state):
     if low == "!help":
         songs_help = "\n".join([f"• `Song: {s['id']}` → {s['title']}" for s in REPO_SONGS])
         help_msg = (
-            "**Auto Empires QR Gift Bot — Interactive 3D & 4-Song Guide**\n"
+            "**Auto Empires QR Gift Bot — Smart Occasion & 4-Song Guide**\n"
             "Send photos (up to 15 JPG/PNG/HEIC) + optional custom MP3/MP4 with:\n"
             "```text\n"
             "Name: Client Name\n"
-            "Occasion: Happy Birthday\n"
+            "Occasion: Happy Wedding / Eid Mubarak / Love / Happy Birthday\n"
             "Theme: Rose\n"
             "PIN: 2110\n"
             "Song: 1\n"
@@ -1488,6 +1561,7 @@ def main():
             continue
 
         slug = make_slug(order["name"])
+        mode = detect_occasion_mode(order["occasion"])
         if order["message"]:
             letter = order["message"]
             is_urdu = any("\u0600" <= ch <= "\u06FF" for ch in letter)
@@ -1527,6 +1601,7 @@ def main():
             expiry_iso=expiry_iso,
             payload_json_str=json.dumps(final_payload, ensure_ascii=False),
             is_urdu=is_urdu,
+            mode=mode,
         )
         with open(os.path.join(gift_folder, "index.html"), "w", encoding="utf-8") as hf:
             hf.write(html_content)
@@ -1544,9 +1619,9 @@ def main():
         pin_info = f"🔐 **PIN:** `{order['pin']}`" if order["pin"] else "🔓 **PIN:** None (Open Link)"
         songs_list_txt = " | ".join([f"{s['id']}: {s['title']}" for s in REPO_SONGS])
         reply_text = (
-            f"✅ **3D Musical QR Gift Pack Ready for {order['name']}!**\n"
+            f"✅ **Smart Interactive QR Gift Pack Ready for {order['name']}!**\n"
             f"🔗 **Live Link:** {gift_url}\n"
-            f"{pin_info} | 🎨 **Theme:** `{order['theme'].title()}` | ⏳ **Valid:** `{order['days']} days`\n"
+            f"{pin_info} | 🎭 **Mode:** `{mode.title()}` | 🎨 **Theme:** `{order['theme'].title()}`\n"
             f"🎵 **Available Songs:** {songs_list_txt}\n"
             f"🆔 **Slug:** `{slug}`"
         )
