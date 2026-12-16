@@ -266,9 +266,14 @@
       "time": "Tue 15 Dec 2026 \u2014 09:15 PM PKT",
       "decision": "NO TRADE",
       "detail": "GOLD: Timeframe conflict (1D:BEARISH | 4H:BEARISH | 1H:RANGING) \u2014 A+ alignment nahi hai. | SILVER: Timeframe conflict (1D:BEARISH | 4H:BEARISH | 1H:RANGING) \u2014 A+ alignment nahi hai."
+    },
+    {
+      "time": "Wed 16 Dec 2026 \u2014 08:04 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (08:04 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M abhi green/rising hai (bearish rejection candle ka intezar) | SILVER: 15M abhi green/rising hai (bearish rejection candle ka intezar)"
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1797351305
+    "last_no_trade_ts": 1797390275
   }
 }
