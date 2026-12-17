@@ -2,28 +2,56 @@ name: Auto QR Gift Orders (Discord)
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: qr-gift-bot
+  cancel-in-progress: false
+
 jobs:
-  process_orders:
+  build-qr-gifts:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - run: pip install requests qrcode pillow cryptography
-      - env:
+          python-version: "3.11"
+
+      - name: Install required libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests qrcode pillow pillow-heif cryptography arabic-reshaper python-bidi
+
+      - name: Run QR Gift Bot
+        env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           QR_ORDERS_CHANNEL_ID: ${{ secrets.QR_ORDERS_CHANNEL_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GIFT_BASE_URL: ${{ secrets.GIFT_BASE_URL || 'https://tiktokAgent.github.io/auto_empires' }}
+          ADMIN_USER_IDS: ${{ secrets.ADMIN_USER_IDS }}
         run: python qr_gift.py
-      - name: Publish Gifts & Save Order State
+
+      - name: Commit and push updated gifts
         run: |
-          git config user.name "Auto Empires Bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add gifts/ processed_qr_orders.json || true
-          git diff --staged --quiet || (git commit -m "Publish Discord QR gift orders" && git pull --rebase origin main && git push)
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -f index.html ]; then git add index.html; fi
+          if [ -f .nojekyll ]; then git add .nojekyll; fi
+          if [ -f processed_qr_orders.json ]; then git add processed_qr_orders.json; fi
+          if [ -d gifts ]; then git add -A gifts; fi
+          if git diff --cached --quiet; then
+            echo "No new changes to commit."
+          else
+            git commit -m "Auto update QR gifts"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
