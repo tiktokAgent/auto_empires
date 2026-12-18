@@ -27,13 +27,13 @@ RISK_USD = env_float("RISK_USD", 20.0)
 MAX_DAILY_LOSS_R = env_float("MAX_DAILY_LOSS_R", 2.0)
 TARGET_RR = env_float("TARGET_RR", 2.5)                    # 50% close @ +1R, baqi 50% runner @ +2.5R
 MAX_OPEN_TRADES = int(env_float("MAX_OPEN_TRADES", 1))
-NO_TRADE_COOLDOWN_H = env_float("NO_TRADE_COOLDOWN_H", 0)
-KILLZONE_START = env_float("KILLZONE_START", 12.0)         # PKT
-KILLZONE_END = env_float("KILLZONE_END", 21.5)             # PKT
+NO_TRADE_COOLDOWN_H = env_float("NO_TRADE_COOLDOWN_H", 6)
+KILLZONE_START = env_float("KILLZONE_START", 10.0)         # PKT (London prep)
+KILLZONE_END = env_float("KILLZONE_END", 23.0)             # PKT (NY peak)
 
-RSI_BUY = (42.0, 63.0)
-RSI_SELL = (37.0, 58.0)
-MAX_EMA_DIST = 1.25
+RSI_BUY = (38.0, 66.0)
+RSI_SELL = (34.0, 62.0)
+MAX_EMA_DIST = 1.50
 
 ASSETS = {
     "GOLD": {"name": "Gold (XAU/USD)", "symbol": "GC=F", "spot": "XAU", "contract": 100.0, "digits": 2, "spread": 0.30},
@@ -418,8 +418,9 @@ def summarize(candles, offset=0.0):
     p = cl[-1]
     e20, e50 = calc_ema(cl, 20), calc_ema(cl, 50)
     trend = "BULLISH" if p > e20 > e50 else ("BEARISH" if p < e20 < e50 else "RANGING")
+    struct = "BULLISH" if e20 > e50 else ("BEARISH" if e20 < e50 else "RANGING")
     return {
-        "p": p, "e20": e20, "e50": e50, "trend": trend,
+        "p": p, "e20": e20, "e50": e50, "trend": trend, "struct": struct,
         "rsi": calc_rsi(cl), "atr": calc_atr(sh),
         "sup": min(lo[-20:]), "res": max(hi[-20:]),
     }
@@ -468,31 +469,31 @@ def evaluate_confluence_gate(mdata, dxy_info):
     atr1h = max(t1h["atr"], 1e-6)
     dist = abs(p - t1h["e20"]) / atr1h
 
-    if t1d["trend"] == "BULLISH" and t4h["trend"] == "BULLISH" and t1h["trend"] == "BULLISH":
-        if dxy_info["trend"] == "BULLISH" and dxy_info["rsi"] > 56.0:
+    if t1d["struct"] == "BULLISH" and t4h["struct"] == "BULLISH" and t1h["struct"] == "BULLISH":
+        if dxy_info["trend"] == "BULLISH" and dxy_info["rsi"] > 60.0:
             return "NONE", f"DXY strong BULLISH (RSI {dxy_info['rsi']:.1f}) — Gold/Silver BUY risky hai."
         if t4h["rsi"] >= 72.0:
             return "NONE", f"4H RSI {t4h['rsi']:.1f} overbought — BUY risky hai."
         if not (RSI_BUY[0] <= t1h["rsi"] <= RSI_BUY[1] and dist <= MAX_EMA_DIST):
-            return "NONE", f"Bullish trend lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
+            return "NONE", f"Bullish structure lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
         rej_ok, rej_msg = check_15m_rejection(mdata["c15"], "BUY")
         if not rej_ok:
             return "NONE", rej_msg
-        return "BUY", f"A+ Confluence: 1D+4H+1H BULLISH, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
+        return "BUY", f"A+ Confluence: 1D+4H+1H BULLISH struct, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
 
-    if t1d["trend"] == "BEARISH" and t4h["trend"] == "BEARISH" and t1h["trend"] == "BEARISH":
-        if dxy_info["trend"] == "BEARISH" and dxy_info["rsi"] < 44.0:
+    if t1d["struct"] == "BEARISH" and t4h["struct"] == "BEARISH" and t1h["struct"] == "BEARISH":
+        if dxy_info["trend"] == "BEARISH" and dxy_info["rsi"] < 40.0:
             return "NONE", f"DXY strong BEARISH (RSI {dxy_info['rsi']:.1f}) — Gold/Silver SELL risky hai."
         if t4h["rsi"] <= 28.0:
             return "NONE", f"4H RSI {t4h['rsi']:.1f} oversold — SELL risky hai."
         if not (RSI_SELL[0] <= t1h["rsi"] <= RSI_SELL[1] and dist <= MAX_EMA_DIST):
-            return "NONE", f"Bearish trend lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
+            return "NONE", f"Bearish structure lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
         rej_ok, rej_msg = check_15m_rejection(mdata["c15"], "SELL")
         if not rej_ok:
             return "NONE", rej_msg
-        return "SELL", f"A+ Confluence: 1D+4H+1H BEARISH, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
+        return "SELL", f"A+ Confluence: 1D+4H+1H BEARISH struct, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
 
-    return "NONE", f"Timeframe conflict (1D:{t1d['trend']} | 4H:{t4h['trend']} | 1H:{t1h['trend']}) — A+ alignment nahi hai."
+    return "NONE", f"Structure conflict (1D:{t1d['struct']} | 4H:{t4h['struct']} | 1H:{t1h['struct']}) — alignment nahi hai."
 
 
 def load_asset_data(key, now_ts, dxy_info):
@@ -530,10 +531,10 @@ def load_asset_data(key, now_ts, dxy_info):
     mdata["text"] = (
         f"=== {info['name']} ({src_note}) ===\n"
         f"Current Price: {t15['p']:.{d}f} | {dxy_info['label']} | HARD CONFLUENCE GATE: {gate_dir} ({gate_reason})\n"
-        f"[DAILY] Trend: {t1d['trend']} | EMA20: {t1d['e20']:.{d}f} | RSI: {t1d['rsi']:.1f} | Sup: {t1d['sup']:.{d}f} | Res: {t1d['res']:.{d}f}\n"
-        f"[4H] Trend: {t4h['trend']} | EMA20: {t4h['e20']:.{d}f} | EMA50: {t4h['e50']:.{d}f} | RSI: {t4h['rsi']:.1f} | ATR: {t4h['atr']:.{d}f} | Sup: {t4h['sup']:.{d}f} | Res: {t4h['res']:.{d}f}\n"
-        f"[1H] Trend: {t1h['trend']} | EMA20: {t1h['e20']:.{d}f} | EMA50: {t1h['e50']:.{d}f} | RSI: {t1h['rsi']:.1f} | ATR: {t1h['atr']:.{d}f} | Sup: {t1h['sup']:.{d}f} | Res: {t1h['res']:.{d}f}\n"
-        f"[15M] Trend: {t15['trend']} | EMA20: {t15['e20']:.{d}f} | RSI: {t15['rsi']:.1f} | ATR: {t15['atr']:.{d}f}\n"
+        f"[DAILY] Struct: {t1d['struct']} | Trend: {t1d['trend']} | EMA20: {t1d['e20']:.{d}f} | RSI: {t1d['rsi']:.1f} | Sup: {t1d['sup']:.{d}f} | Res: {t1d['res']:.{d}f}\n"
+        f"[4H] Struct: {t4h['struct']} | Trend: {t4h['trend']} | EMA20: {t4h['e20']:.{d}f} | EMA50: {t4h['e50']:.{d}f} | RSI: {t4h['rsi']:.1f} | ATR: {t4h['atr']:.{d}f} | Sup: {t4h['sup']:.{d}f} | Res: {t4h['res']:.{d}f}\n"
+        f"[1H] Struct: {t1h['struct']} | Trend: {t1h['trend']} | EMA20: {t1h['e20']:.{d}f} | EMA50: {t1h['e50']:.{d}f} | RSI: {t1h['rsi']:.1f} | ATR: {t1h['atr']:.{d}f} | Sup: {t1h['sup']:.{d}f} | Res: {t1h['res']:.{d}f}\n"
+        f"[15M] Struct: {t15['struct']} | Trend: {t15['trend']} | EMA20: {t15['e20']:.{d}f} | RSI: {t15['rsi']:.1f} | ATR: {t15['atr']:.{d}f}\n"
     )
     return mdata
 
@@ -641,7 +642,7 @@ def evaluate_open_trades(history, market_map, now_ts, today_pkt):
                     be_protected = True
 
         if outcome == "WIN":
-            total_r = round(0.5 * 1.0 + 0.5 * rr, 2) if tr.get("be_alerted") else round(rr, 2)
+            total_r = round(0.5 * 1.0 + 0.5 * rr, 2) if (be_protected or tr.get("be_alerted")) else round(rr, 2)
             history["stats"]["wins"] += 1
             history["stats"]["net_r"] = round(history["stats"]["net_r"] + total_r, 2)
             tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = f"WIN (+{total_r:.2f}R)", total_r, now_ts, today_pkt
@@ -880,6 +881,15 @@ def main():
         meta["last_no_trade_ts"] = now_ts
         save_history(history)
 
+        diag_lines = []
+        for k, v in market_map.items():
+            dk = ASSETS[k]["digits"]
+            dist_k = abs(v["t15"]["p"] - v["t1h"]["e20"]) / max(v["t1h"]["atr"], 1e-6)
+            diag_lines.append(
+                f"• `{k}`: Price `{v['price']:.{dk}f}` | 1D:`{v['t1d']['struct']}` 4H:`{v['t4h']['struct']}` 1H:`{v['t1h']['struct']}` | 1H RSI:`{v['t1h']['rsi']:.1f}` | Dist:`{dist_k:.2f}x ATR`"
+            )
+        diag_txt = "\n".join(diag_lines)
+
         chart_pair = "GOLD" if "GOLD" in market_map else next(iter(market_map))
         chart_path = generate_chart_png(chart_pair, market_map[chart_pair])
         msg = (
@@ -892,14 +902,16 @@ def main():
             f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🛡️ **A+ Filter: `NO TRADE` (Capital Protected)**\n"
             f"• **REASON:** {' ; '.join(reasons)}\n"
-            f"• **URDU DECISION:** Abhi A+ setup mukammal nahi hai. MT5 par koi nayi trade na kholain."
+            f"• **URDU DECISION:** Abhi A+ setup mukammal nahi hai. MT5 par koi nayi trade na kholain.\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"🔎 **LIVE DIAGNOSTIC**\n{diag_txt}"
         )
         post_discord(msg, chart_path, f"📊 **{ASSETS[chart_pair]['name']} — 1H Market Structure**")
         return
 
     market_text = "\n".join(v["text"] for v in qualified_pairs.values())
     p1 = (
-        "You are an institutional Gold & Silver analyst. The Python Confluence Gate (1D+4H+1H + DXY + 15M Rejection) has verified an A+ setup.\n"
+        "You are an institutional Gold & Silver analyst. The Python Confluence Gate (1D+4H+1H EMA Structure + DXY + 15M Rejection) has verified an A+ setup.\n"
         f"Current Time: {now_str}. Account Balance: ${ACCOUNT_BALANCE:.2f} | Target Risk: ${RISK_USD:.2f}.\n"
         "Pick AT MOST ONE pair from the qualified pairs below and match its HARD CONFLUENCE GATE direction.\n"
         "Execution is MARKET NOW at current price. Place SL beyond 1H swing structure (1.2x to 2.5x 1H ATR).\n\n"
