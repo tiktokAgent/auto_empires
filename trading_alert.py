@@ -5,7 +5,6 @@ import math
 import time
 import requests
 from datetime import datetime, timezone, timedelta
-from groq import Groq
 
 import matplotlib
 matplotlib.use("Agg")
@@ -17,23 +16,26 @@ HISTORY_FILE = "trade_history.json"
 
 def env_float(name, default):
     try:
-        return float(os.getenv(name) or default)
+        val = os.getenv(name)
+        return float(val) if val not in (None, "") else float(default)
     except Exception:
         return float(default)
 
 
 ACCOUNT_BALANCE = env_float("ACCOUNT_BALANCE", 1000.0)
 RISK_USD = env_float("RISK_USD", 20.0)
+MAX_RISK_MULTIPLIER = env_float("MAX_RISK_MULTIPLIER", 1.25)  # hard cap: $25 max on $20 target risk
 MAX_DAILY_LOSS_R = env_float("MAX_DAILY_LOSS_R", 2.0)
-TARGET_RR = env_float("TARGET_RR", 2.5)                    # 50% close @ +1R, baqi 50% runner @ +2.5R
+TARGET_RR = env_float("TARGET_RR", 2.5)                       # partial @ +1R, runner @ +2.5R
 MAX_OPEN_TRADES = int(env_float("MAX_OPEN_TRADES", 1))
 NO_TRADE_COOLDOWN_H = env_float("NO_TRADE_COOLDOWN_H", 6)
-KILLZONE_START = env_float("KILLZONE_START", 10.0)         # PKT (London prep)
-KILLZONE_END = env_float("KILLZONE_END", 23.0)             # PKT (NY peak)
+KILLZONE_START = env_float("KILLZONE_START", 10.0)            # PKT (London prep)
+KILLZONE_END = env_float("KILLZONE_END", 23.0)                # PKT (NY peak)
 
 RSI_BUY = (38.0, 66.0)
 RSI_SELL = (34.0, 62.0)
 MAX_EMA_DIST = 1.50
+MAX_TRADE_OPEN_HOURS = 48.0                                   # market-open hours only (weekends excluded)
 
 ASSETS = {
     "GOLD": {"name": "Gold (XAU/USD)", "symbol": "GC=F", "spot": "XAU", "contract": 100.0, "digits": 2, "spread": 0.30},
@@ -53,7 +55,8 @@ PREFERRED = [
 
 def fmt(v, d=2):
     try:
-        return f"{float(v):.{d}f}"
+        f = float(v)
+        return f"{f:.{d}f}" if math.isfinite(f) else "N/A"
     except Exception:
         return "N/A"
 
@@ -62,11 +65,65 @@ def safe_float(val):
     try:
         if val is None or val == "":
             return None
-        return float(str(val).replace("$", "").replace(",", "").strip())
+        f = float(str(val).replace("$", "").replace(",", "").strip())
+        return f if math.isfinite(f) else None
     except Exception:
         return None
 
 
+def trade_r_value(tr):
+    """Reads r_result, falling back to parsing (+2.0R) from result text for legacy trades."""
+    val = tr.get("r_result")
+    if val is not None:
+        try:
+            f = float(val)
+            if math.isfinite(f):
+                return f
+        except Exception:
+            pass
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*R", str(tr.get("result", "")), re.IGNORECASE)
+    if m:
+        try:
+            return float(m.group(1))
+        except Exception:
+            pass
+    return 0.0
+
+
+def session_of(ts):
+    """London / New York label from entry time (PKT)."""
+    try:
+        h = datetime.fromtimestamp(int(ts), PKT).hour
+    except Exception:
+        return "Other"
+    if 10 <= h < 17:
+        return "London"
+    if 17 <= h <= 23:
+        return "New York"
+    return "Other"
+
+
+def market_open_hours(start_ts, end_ts):
+    """Approximate XAU/XAG market-open hours (excludes Fri 22:00 UTC -> Sun 22:00 UTC)."""
+    if end_ts <= start_ts:
+        return 0.0
+    open_sec = 0
+    cur = int(start_ts)
+    end_i = int(end_ts)
+    while cur < end_i:
+        nxt = min(cur + 3600, end_i)
+        dt = datetime.fromtimestamp(cur, tz=timezone.utc)
+        wd, h = dt.weekday(), dt.hour
+        closed = (wd == 4 and h >= 22) or (wd == 5) or (wd == 6 and h < 22)
+        if not closed:
+            open_sec += (nxt - cur)
+        cur = nxt
+    return open_sec / 3600.0
+
+
+# ==========================================
+# DISCORD
+# ==========================================
 def get_webhook():
     url = os.getenv("TRADING_WEBHOOK", "").strip()
     if not url:
@@ -77,7 +134,13 @@ def get_webhook():
 def _post_with_retry(url, **kwargs):
     r = None
     for _ in range(4):
-        r = requests.post(url, timeout=30, **kwargs)
+        try:
+            r = requests.post(url, timeout=30, **kwargs)
+        except Exception as e:
+            print("Discord request error:", e)
+            time.sleep(2)
+            r = None
+            continue
         if r.status_code == 429:
             try:
                 wait = float(r.json().get("retry_after", 2))
@@ -110,11 +173,14 @@ def split_text(text, limit=1850):
 
 
 def post_discord(text, image_path=None, image_caption=""):
+    """Posts text (+ optional chart). Raises if text fails so GitHub Actions turns red."""
     url = get_webhook()
+    text_ok = True
     for ch in split_text(text):
-        r = _post_with_retry(url, json={"content": ch})
-        if r is not None and r.status_code not in (200, 204):
-            print("Discord post warning:", r.status_code, r.text[:200])
+        r = _post_with_retry(url, json={"content": ch, "allowed_mentions": {"parse": []}})
+        if r is None or r.status_code not in (200, 204):
+            text_ok = False
+            print("Discord post warning:", None if r is None else (r.status_code, r.text[:200]))
         time.sleep(0.8)
 
     if image_path and os.path.exists(image_path):
@@ -125,11 +191,18 @@ def post_discord(text, image_path=None, image_caption=""):
             data={"content": image_caption or "📊 **1H Setup Chart**"},
             files={"file": (os.path.basename(image_path), img_bytes, "image/png")},
         )
-        if r is not None and r.status_code not in (200, 204):
-            print("Chart upload warning:", r.status_code, r.text[:200])
+        if r is None or r.status_code not in (200, 204):
+            print("Chart upload warning:", None if r is None else (r.status_code, r.text[:200]))
         time.sleep(0.8)
 
+    if not text_ok:
+        raise RuntimeError("Discord message deliver nahi ho saka (webhook check karein).")
+    print("Discord post finished.")
 
+
+# ==========================================
+# HISTORY
+# ==========================================
 def default_history():
     return {
         "stats": {"wins": 0, "losses": 0, "be": 0, "expired": 0, "net_r": 0.0},
@@ -173,6 +246,9 @@ def log_signal(history, now_str, decision, detail=""):
     history["signal_log"] = history["signal_log"][-200:]
 
 
+# ==========================================
+# AI HELPERS
+# ==========================================
 def parse_json_obj(raw):
     raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.DOTALL | re.IGNORECASE).strip()
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
@@ -188,6 +264,11 @@ def ask_groq_json(prompt, exclude_model=None):
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
         raise RuntimeError("GROQ_API_KEY secret nahi mili.")
+    try:
+        from groq import Groq  # lazy import so NO TRADE alerts still work without groq installed
+    except Exception:
+        raise RuntimeError("groq package install nahi hai (pip install groq).")
+
     client = Groq(api_key=key, timeout=60.0)
     models = [m.id for m in client.models.list().data if getattr(m, "active", True)]
     chat = [m for m in models if not any(k in m.lower() for k in NON_CHAT)]
@@ -208,6 +289,7 @@ def ask_groq_json(prompt, exclude_model=None):
             return parse_json_obj(r.choices[0].message.content or ""), m
         except Exception as e:
             last_err = e
+            print(f"Groq model {m} skipped:", str(e)[:120])
     raise RuntimeError(f"Groq JSON fail: {last_err}")
 
 
@@ -229,34 +311,61 @@ def discover_gemini_models(key):
                         found.append(name)
             if found:
                 return ([x for x in preferred_order if x in found] + [x for x in found if x not in preferred_order])[:5]
-    except Exception:
-        pass
+    except Exception as e:
+        print("Gemini model discovery warning:", str(e)[:120])
     return preferred_order
 
 
-def ask_auditor_json(prompt, exclude_groq_model=None):
+def ask_gemini_json(prompt):
     key = os.getenv("GEMINI_API_KEY", "").strip()
-    if key:
-        sys_prompt = "Return ONLY valid JSON with no extra text.\n\n" + prompt
-        for model in discover_gemini_models(key):
-            try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-                body = {
-                    "contents": [{"parts": [{"text": sys_prompt}]}],
-                    "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
-                }
-                r = requests.post(url, json=body, headers={"x-goog-api-key": key}, timeout=45)
-                if r.status_code == 200:
-                    parts = r.json()["candidates"][0]["content"]["parts"]
-                    txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-                    if txt:
-                        return parse_json_obj(txt), f"Gemini ({model})"
-            except Exception:
-                pass
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY secret nahi mili.")
+    sys_prompt = "Return ONLY valid JSON with no extra text.\n\n" + prompt
+    last_err = None
+    for model in discover_gemini_models(key):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            body = {
+                "contents": [{"parts": [{"text": sys_prompt}]}],
+                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
+            }
+            r = requests.post(url, json=body, headers={"x-goog-api-key": key}, timeout=45)
+            if r.status_code == 200:
+                parts = r.json()["candidates"][0]["content"]["parts"]
+                txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+                if txt:
+                    return parse_json_obj(txt), f"Gemini ({model})"
+            else:
+                last_err = f"HTTP {r.status_code}: {r.text[:100]}"
+                print(f"Gemini model {model} skipped:", last_err)
+        except Exception as e:
+            last_err = e
+            print(f"Gemini model {model} skipped:", str(e)[:120])
+    raise RuntimeError(f"Gemini JSON fail: {last_err}")
+
+
+def ask_primary_json(prompt):
+    """Primary analyst: Groq first, Gemini fallback if Groq fails or is missing."""
+    try:
+        return ask_groq_json(prompt)
+    except Exception as e:
+        print("Primary Groq failed, trying Gemini fallback:", str(e)[:150])
+        return ask_gemini_json(prompt)
+
+
+def ask_auditor_json(prompt, exclude_groq_model=None):
+    """Independent auditor: Gemini first, different Groq model second."""
+    try:
+        return ask_gemini_json(prompt)
+    except Exception as e:
+        print("Auditor Gemini unavailable, falling back to Groq:", str(e)[:150])
     data, g_model = ask_groq_json(prompt, exclude_model=exclude_groq_model)
     return data, f"Dual-AI Auditor ({g_model})"
 
 
+# ==========================================
+# MARKET DATA
+# ==========================================
 def fetch_usd_news(now_pkt):
     url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
     for attempt in range(2):
@@ -291,7 +400,7 @@ def fetch_usd_news(now_pkt):
                 return "✅ Aaj koi High-Impact (Red) USD news nahi hai.", False
             summary = "\n".join(today_red)
             if danger:
-                summary += "\n🚨 **DANGER WINDOW:** " + ", ".join(danger_titles) + " (±90 min mein trade avoid karein!)"
+                summary += "\n🚨 **DANGER WINDOW:** " + ", ".join(danger_titles) + " (news se 90 min pehle se 60 min baad tak trade avoid karein!)"
             return summary, danger
         except Exception as e:
             if attempt == 1:
@@ -304,7 +413,9 @@ def fetch_spot_price(code):
     try:
         r = requests.get(f"https://api.gold-api.com/price/{code}", timeout=10)
         if r.status_code == 200 and r.json().get("price"):
-            return float(r.json()["price"])
+            p = float(r.json()["price"])
+            if math.isfinite(p) and p > 0:
+                return p
     except Exception:
         pass
     return None
@@ -312,7 +423,7 @@ def fetch_spot_price(code):
 
 def fetch_candles_ts(symbol, interval, rng):
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-    for attempt in range(2):
+    for _attempt in range(2):
         for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
             try:
                 r = requests.get(
@@ -328,12 +439,19 @@ def fetch_candles_ts(symbol, interval, rng):
                     continue
                 ts_list = res.get("timestamp") or []
                 q = (res.get("indicators", {}).get("quote") or [{}])[0]
-                candles = [
-                    (int(t), float(o), float(h), float(l), float(c))
-                    for t, o, h, l, c in zip(ts_list, q.get("open", []), q.get("high", []), q.get("low", []), q.get("close", []))
-                    if None not in (t, o, h, l, c)
-                ]
-                candles.sort(key=lambda x: x[0])
+                by_ts = {}
+                for t, o, h, l, c in zip(
+                    ts_list, q.get("open", []), q.get("high", []), q.get("low", []), q.get("close", [])
+                ):
+                    if None in (t, o, h, l, c):
+                        continue
+                    o_f, h_f, l_f, c_f = float(o), float(h), float(l), float(c)
+                    if not all(math.isfinite(x) for x in (o_f, h_f, l_f, c_f)):
+                        continue
+                    if min(o_f, h_f, l_f, c_f) <= 0 or h_f < l_f:
+                        continue
+                    by_ts[int(t)] = (int(t), o_f, h_f, l_f, c_f)
+                candles = sorted(by_ts.values(), key=lambda x: x[0])
                 if len(candles) >= 20:
                     return candles
             except Exception:
@@ -364,6 +482,9 @@ def resample_ts(candles_ts, hours):
     return out
 
 
+# ==========================================
+# INDICATORS
+# ==========================================
 def calc_ema_series(vals, p):
     if not vals:
         return []
@@ -375,6 +496,8 @@ def calc_ema_series(vals, p):
 
 
 def calc_ema(vals, p):
+    if not vals:
+        return 0.0
     if len(vals) < p:
         return sum(vals) / len(vals)
     k = 2.0 / (p + 1.0)
@@ -399,6 +522,8 @@ def calc_rsi(closes, p=14):
 
 
 def calc_atr(candles, p=14):
+    if not candles:
+        return 0.0
     if len(candles) <= p:
         return sum(h - l for _, h, l, _ in candles) / len(candles)
     trs = []
@@ -440,55 +565,73 @@ def fetch_dxy_context():
     }
 
 
-def check_15m_rejection(c15, direction):
-    """Requires 15M bullish/bearish confirmation or wick rejection before entering."""
-    if len(c15) < 2:
-        return True, "15M candle ok"
-    po, ph, pl, pc = c15[-2]
-    o, h, l, c = c15[-1]
+def check_15m_rejection(c15_closed, direction):
+    """Requires a CLOSED 15M confirmation candle without heavy opposing wick."""
+    if len(c15_closed) < 2:
+        return False, "15M closed candle data kaafi nahi hai"
+    _po, ph, pl, _pc = c15_closed[-2]
+    o, h, l, c = c15_closed[-1]
+    rng = h - l
+    if rng <= 0:
+        return False, "15M candle flat hai (confirmation nahi mili)"
     body = abs(c - o)
+    body_nz = max(body, 1e-9)
     lower_wick = min(o, c) - l
     upper_wick = h - max(o, c)
 
     if direction == "BUY":
-        if c > o or lower_wick > body * 1.1 or c > ph:
-            return True, "15M bullish bounce/rejection confirmed"
-        return False, "15M abhi red/falling hai (bullish bounce candle ka intezar)"
+        if upper_wick > lower_wick * 2.0 and upper_wick > body_nz * 1.5 and c <= ph:
+            return False, "15M candle par upar se heavy selling wick (shooting star) hai — BUY skip"
+        solid_bull = c > o and (body >= rng * 0.55 or lower_wick >= upper_wick)
+        pin_bull = lower_wick > body_nz * 1.2 and lower_wick > upper_wick
+        if solid_bull or pin_bull or c > ph:
+            return True, "15M bullish bounce/rejection confirmed (closed candle)"
+        return False, "15M closed candle abhi red/weak hai (bullish bounce candle ka intezar)"
+
     if direction == "SELL":
-        if c < o or upper_wick > body * 1.1 or c < pl:
-            return True, "15M bearish rejection confirmed"
-        return False, "15M abhi green/rising hai (bearish rejection candle ka intezar)"
+        if lower_wick > upper_wick * 2.0 and lower_wick > body_nz * 1.5 and c >= pl:
+            return False, "15M candle par neeche se heavy buying wick (hammer) hai — SELL skip"
+        solid_bear = c < o and (body >= rng * 0.55 or upper_wick >= lower_wick)
+        pin_bear = upper_wick > body_nz * 1.2 and upper_wick > lower_wick
+        if solid_bear or pin_bear or c < pl:
+            return True, "15M bearish rejection confirmed (closed candle)"
+        return False, "15M closed candle abhi green/weak hai (bearish rejection candle ka intezar)"
+
     return False, "No direction"
 
 
 def evaluate_confluence_gate(mdata, dxy_info):
     t1d, t4h, t1h, t15 = mdata["t1d"], mdata["t4h"], mdata["t1h"], mdata["t15"]
     if mdata.get("stale"):
-        return "NONE", "Market band ya data purana (stale) hai — signal nahi liya gaya."
+        return "NONE", mdata.get("stale_reason") or "Market band ya data purana (stale) hai — signal nahi liya gaya."
     p = t15["p"]
     atr1h = max(t1h["atr"], 1e-6)
     dist = abs(p - t1h["e20"]) / atr1h
 
     if t1d["struct"] == "BULLISH" and t4h["struct"] == "BULLISH" and t1h["struct"] == "BULLISH":
+        if p < t1h["e50"] - 0.5 * atr1h:
+            return "NONE", "Price 1H EMA50 se kaafi neeche break ho chuki hai — BUY structure weak hai."
         if dxy_info["trend"] == "BULLISH" and dxy_info["rsi"] > 60.0:
             return "NONE", f"DXY strong BULLISH (RSI {dxy_info['rsi']:.1f}) — Gold/Silver BUY risky hai."
         if t4h["rsi"] >= 72.0:
             return "NONE", f"4H RSI {t4h['rsi']:.1f} overbought — BUY risky hai."
         if not (RSI_BUY[0] <= t1h["rsi"] <= RSI_BUY[1] and dist <= MAX_EMA_DIST):
             return "NONE", f"Bullish structure lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
-        rej_ok, rej_msg = check_15m_rejection(mdata["c15"], "BUY")
+        rej_ok, rej_msg = check_15m_rejection(mdata["c15_closed"], "BUY")
         if not rej_ok:
             return "NONE", rej_msg
         return "BUY", f"A+ Confluence: 1D+4H+1H BULLISH struct, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
 
     if t1d["struct"] == "BEARISH" and t4h["struct"] == "BEARISH" and t1h["struct"] == "BEARISH":
+        if p > t1h["e50"] + 0.5 * atr1h:
+            return "NONE", "Price 1H EMA50 se kaafi upar break ho chuki hai — SELL structure weak hai."
         if dxy_info["trend"] == "BEARISH" and dxy_info["rsi"] < 40.0:
             return "NONE", f"DXY strong BEARISH (RSI {dxy_info['rsi']:.1f}) — Gold/Silver SELL risky hai."
         if t4h["rsi"] <= 28.0:
             return "NONE", f"4H RSI {t4h['rsi']:.1f} oversold — SELL risky hai."
         if not (RSI_SELL[0] <= t1h["rsi"] <= RSI_SELL[1] and dist <= MAX_EMA_DIST):
             return "NONE", f"Bearish structure lekin pullback zone mein nahi (RSI {t1h['rsi']:.1f}, EMA20 dist {dist:.2f}x ATR)."
-        rej_ok, rej_msg = check_15m_rejection(mdata["c15"], "SELL")
+        rej_ok, rej_msg = check_15m_rejection(mdata["c15_closed"], "SELL")
         if not rej_ok:
             return "NONE", rej_msg
         return "SELL", f"A+ Confluence: 1D+4H+1H BEARISH struct, DXY {dxy_info['trend']}, RSI {t1h['rsi']:.1f}, {rej_msg}."
@@ -501,7 +644,9 @@ def load_asset_data(key, now_ts, dxy_info):
     c1h_ts = fetch_candles_ts(info["symbol"], "1h", "30d")
     if not c1h_ts:
         return None
-    c15_ts = fetch_candles_ts(info["symbol"], "15m", "5d") or c1h_ts[-60:]
+    c15_real = fetch_candles_ts(info["symbol"], "15m", "5d")
+    c15_fallback = c15_real is None
+    c15_ts = c15_real or c1h_ts[-60:]
     c1d_ts = fetch_candles_ts(info["symbol"], "1d", "6mo")
     c1h, c15 = strip_ts(c1h_ts), strip_ts(c15_ts)
     c4h = resample_ts(c1h_ts, 4)
@@ -518,19 +663,39 @@ def load_asset_data(key, now_ts, dxy_info):
         src_note = "Futures reference"
 
     stale = (now_ts - c15_ts[-1][0]) > 2 * 3600
+    stale_reason = "Market band ya data purana (stale) hai — signal nahi liya gaya." if stale else ""
+    if c15_fallback:
+        stale = True
+        stale_reason = "15M data nahi mila (sirf 1H fallback) — 15M confirmation ke baghair signal nahi liya gaya."
+
+    bucket = 3600 if c15_fallback else 900
+    closed_ts = c15_ts[:-1] if now_ts < c15_ts[-1][0] + bucket else c15_ts
+    c15_closed = strip_ts(closed_ts)
 
     t1d, t4h, t1h, t15 = summarize(c1d, offset), summarize(c4h, offset), summarize(c1h, offset), summarize(c15, offset)
     mdata = {
-        "c1h": c1h, "c15": c15, "c15_ts": c15_ts, "offset": offset, "price": t15["p"], "stale": stale,
+        "c1h": c1h, "c15": c15, "c15_ts": c15_ts, "c15_closed": c15_closed, "offset": offset,
+        "price": t15["p"], "stale": stale, "stale_reason": stale_reason,
         "t1d": t1d, "t4h": t4h, "t1h": t1h, "t15": t15,
     }
     gate_dir, gate_reason = evaluate_confluence_gate(mdata, dxy_info)
     mdata["gate_dir"] = gate_dir
     mdata["gate_reason"] = gate_reason
 
+    sl_hint = ""
+    if gate_dir == "BUY":
+        sl_min = t15["p"] - 3.0 * t1h["atr"]
+        sl_max = t15["p"] - 1.1 * t1h["atr"]
+        sl_hint = f"Allowed BUY SL range: {sl_min:.{d}f} to {sl_max:.{d}f}\n"
+    elif gate_dir == "SELL":
+        sl_min = t15["p"] + 1.1 * t1h["atr"]
+        sl_max = t15["p"] + 3.0 * t1h["atr"]
+        sl_hint = f"Allowed SELL SL range: {sl_min:.{d}f} to {sl_max:.{d}f}\n"
+
     mdata["text"] = (
         f"=== {info['name']} ({src_note}) ===\n"
         f"Current Price: {t15['p']:.{d}f} | {dxy_info['label']} | HARD CONFLUENCE GATE: {gate_dir} ({gate_reason})\n"
+        f"{sl_hint}"
         f"[DAILY] Struct: {t1d['struct']} | Trend: {t1d['trend']} | EMA20: {t1d['e20']:.{d}f} | RSI: {t1d['rsi']:.1f} | Sup: {t1d['sup']:.{d}f} | Res: {t1d['res']:.{d}f}\n"
         f"[4H] Struct: {t4h['struct']} | Trend: {t4h['trend']} | EMA20: {t4h['e20']:.{d}f} | EMA50: {t4h['e50']:.{d}f} | RSI: {t4h['rsi']:.1f} | ATR: {t4h['atr']:.{d}f} | Sup: {t4h['sup']:.{d}f} | Res: {t4h['res']:.{d}f}\n"
         f"[1H] Struct: {t1h['struct']} | Trend: {t1h['trend']} | EMA20: {t1h['e20']:.{d}f} | EMA50: {t1h['e50']:.{d}f} | RSI: {t1h['rsi']:.1f} | ATR: {t1h['atr']:.{d}f} | Sup: {t1h['sup']:.{d}f} | Res: {t1h['res']:.{d}f}\n"
@@ -539,6 +704,9 @@ def load_asset_data(key, now_ts, dxy_info):
     return mdata
 
 
+# ==========================================
+# CHARTS
+# ==========================================
 def generate_chart_png(pair_key, mdata, action="NO TRADE", entry=None, sl=None, tp=None, valid_levels=False):
     try:
         info = ASSETS[pair_key]
@@ -569,7 +737,7 @@ def generate_chart_png(pair_key, mdata, action="NO TRADE", entry=None, sl=None, 
             tp1 = entry + (entry - sl) if action == "BUY" else entry - (sl - entry)
             ax.axhline(entry, color="#2196f3", linestyle="-", linewidth=1.6, label=f"ENTRY: {entry:.{d}f}")
             ax.axhline(sl, color="#ff5252", linestyle="--", linewidth=1.6, label=f"SL: {sl:.{d}f}")
-            ax.axhline(tp1, color="#ffd54f", linestyle=":", linewidth=1.4, label=f"TP1 (50% @ +1R): {tp1:.{d}f}")
+            ax.axhline(tp1, color="#ffd54f", linestyle=":", linewidth=1.4, label=f"TP1 (+1R): {tp1:.{d}f}")
             ax.axhline(tp, color="#00e676", linestyle="--", linewidth=1.6, label=f"TP2 (Runner): {tp:.{d}f}")
             title_txt = f"{info['name']} — 1H Chart | {action} A+ SETUP"
         else:
@@ -599,6 +767,9 @@ def generate_chart_png(pair_key, mdata, action="NO TRADE", entry=None, sl=None, 
         return None
 
 
+# ==========================================
+# TRADE TRACKING
+# ==========================================
 def evaluate_open_trades(history, market_map, now_ts, today_pkt):
     still_open, updates = [], []
     for tr in history.get("open_trades", []):
@@ -612,9 +783,19 @@ def evaluate_open_trades(history, market_map, now_ts, today_pkt):
         entry, sl, tp = float(tr["entry"]), float(tr["sl"]), float(tr["tp"])
         action = tr["action"].upper()
         rr = float(tr.get("rr") or TARGET_RR)
+        partial = bool(tr.get("partial", True))
+        if tr.get("partial_frac") is not None:
+            partial_frac = float(tr["partial_frac"])
+        elif tr.get("lot") and tr.get("partial_lot"):
+            partial_frac = float(tr["partial_lot"]) / max(float(tr["lot"]), 1e-9)
+        else:
+            partial_frac = 0.5 if partial else 0.0
+        partial_frac = max(0.0, min(1.0, partial_frac)) if partial else 0.0
+
         d = ASSETS[pair]["digits"]
         risk_dist = abs(entry - sl)
         be_protected = bool(tr.get("be_alerted"))
+        tr.setdefault("session", session_of(tr.get("ts", now_ts)))
 
         outcome = None
         for ts, _, h, l, _ in mdata["c15_ts"]:
@@ -642,42 +823,56 @@ def evaluate_open_trades(history, market_map, now_ts, today_pkt):
                     be_protected = True
 
         if outcome == "WIN":
-            total_r = round(0.5 * 1.0 + 0.5 * rr, 2) if (be_protected or tr.get("be_alerted")) else round(rr, 2)
+            total_r = round(partial_frac * 1.0 + (1.0 - partial_frac) * rr, 2) if partial else round(rr, 2)
             history["stats"]["wins"] += 1
             history["stats"]["net_r"] = round(history["stats"]["net_r"] + total_r, 2)
             tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = f"WIN (+{total_r:.2f}R)", total_r, now_ts, today_pkt
-            tr["session"] = "London" if "12:" in tr.get("time_pkt", "") or "01:" in tr.get("time_pkt", "") or "02:" in tr.get("time_pkt", "") or "03:" in tr.get("time_pkt", "") or "04:" in tr.get("time_pkt", "") else "NY"
             history["closed_trades"].append(tr)
             updates.append(f"✅ **TP2 HIT (FULL WIN +{total_r:.2f}R):** {pair} {action} @ `{entry:.{d}f}` → TP `{tp:.{d}f}`")
         elif outcome == "PARTIAL_BE":
-            history["stats"]["wins"] += 1
-            history["stats"]["be"] = history["stats"].get("be", 0) + 1
-            history["stats"]["net_r"] = round(history["stats"]["net_r"] + 0.5, 2)
-            tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = "PARTIAL WIN (+0.5R)", 0.5, now_ts, today_pkt
-            history["closed_trades"].append(tr)
-            updates.append(f"💰 **50% PARTIAL PROFIT LOCKED (+0.5R Net):** {pair} {action} @ `{entry:.{d}f}` (50% @ +1R booked, baqi entry par safe close)")
+            if partial:
+                part_r = round(partial_frac * 1.0, 2)
+                pct = int(round(partial_frac * 100))
+                history["stats"]["wins"] += 1
+                history["stats"]["be"] = history["stats"].get("be", 0) + 1
+                history["stats"]["net_r"] = round(history["stats"]["net_r"] + part_r, 2)
+                tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = f"PARTIAL WIN (+{part_r:.2f}R)", part_r, now_ts, today_pkt
+                history["closed_trades"].append(tr)
+                updates.append(f"💰 **{pct}% PARTIAL PROFIT LOCKED (+{part_r:.2f}R Net):** {pair} {action} @ `{entry:.{d}f}` (baqi entry par safe close)")
+            else:
+                history["stats"]["be"] = history["stats"].get("be", 0) + 1
+                tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = "BREAK-EVEN (0.0R)", 0.0, now_ts, today_pkt
+                history["closed_trades"].append(tr)
+                updates.append(f"🟰 **BREAK-EVEN EXIT (0.0R):** {pair} {action} @ `{entry:.{d}f}` (+1R ke baad price entry par wapas aa gayi)")
         elif outcome == "LOSS":
             history["stats"]["losses"] += 1
             history["stats"]["net_r"] = round(history["stats"]["net_r"] - 1.0, 2)
             tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = "LOSS (-1.0R)", -1.0, now_ts, today_pkt
             history["closed_trades"].append(tr)
             updates.append(f"❌ **SL HIT (LOSS -1.0R):** {pair} {action} @ `{entry:.{d}f}` → SL `{sl:.{d}f}`")
-        elif now_ts - tr.get("ts", now_ts) > 48 * 3600:
+        elif market_open_hours(tr.get("ts", now_ts), now_ts) > MAX_TRADE_OPEN_HOURS:
             history["stats"]["expired"] += 1
-            tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = "EXPIRED (48h)", 0.0, now_ts, today_pkt
+            tr["result"], tr["r_result"], tr["closed_ts"], tr["closed_date_pkt"] = "EXPIRED (48h open)", 0.0, now_ts, today_pkt
             history["closed_trades"].append(tr)
-            updates.append(f"⏱️ **EXPIRED (48h):** {pair} {action} @ `{entry:.{d}f}`")
+            updates.append(f"⏱️ **EXPIRED (48h market hours):** {pair} {action} @ `{entry:.{d}f}`")
         else:
             live_p = mdata["price"]
             fl_r = ((live_p - entry) if action == "BUY" else (entry - live_p)) / risk_dist if risk_dist > 1e-9 else 0.0
             if be_protected and not tr.get("be_alerted"):
                 tr["be_alerted"] = True
-                updates.append(
-                    f"💰 **+1.0R PARTIAL PROFIT & BREAK-EVEN ALERT:** {pair} {action} @ `{entry:.{d}f}` — "
-                    f"**MT5 par 50% lot close kar ke profit book karein aur baqi 50% ka SL Entry (`{entry:.{d}f}`) par shift kar dein!**"
-                )
+                if partial:
+                    p_lot = tr.get("partial_lot", round(float(tr.get("lot", 0.02)) * partial_frac, 2))
+                    updates.append(
+                        f"💰 **+1.0R PARTIAL PROFIT & BREAK-EVEN ALERT:** {pair} {action} @ `{entry:.{d}f}` — "
+                        f"**MT5 par `{p_lot:.2f}` lot close kar ke profit book karein aur baqi ka SL Entry (`{entry:.{d}f}`) par shift kar dein!**"
+                    )
+                else:
+                    updates.append(
+                        f"💰 **+1.0R BREAK-EVEN ALERT:** {pair} {action} @ `{entry:.{d}f}` — "
+                        f"**Lot chota (0.01) hai, partial close nahi hoga. MT5 par SL ko Entry (`{entry:.{d}f}`) par shift kar dein!**"
+                    )
             else:
-                be_tag = " *(50% Booked + Runner Risk-Free)*" if be_protected else ""
+                be_tag = (" *(Partial Booked + Runner Risk-Free)*" if partial else " *(SL Entry par — Risk-Free)*") if be_protected else ""
                 updates.append(f"🟡 **ACTIVE{be_tag}:** {pair} {action} @ `{entry:.{d}f}` | Live: `{live_p:.{d}f}` ({fl_r:+.2f}R) | SL `{sl:.{d}f}` | TP `{tp:.{d}f}`")
             still_open.append(tr)
 
@@ -690,7 +885,7 @@ def check_daily_loss_lock(history, today_pkt):
     daily_r, daily_losses = 0.0, 0
     for tr in history.get("closed_trades", []):
         if tr.get("closed_date_pkt") == today_pkt:
-            r_val = float(tr.get("r_result") or 0.0)
+            r_val = trade_r_value(tr)
             daily_r += r_val
             if r_val < 0:
                 daily_losses += 1
@@ -702,7 +897,7 @@ def perf_summary(history):
     for t in history.get("closed_trades", []):
         res = str(t.get("result", ""))
         if res.startswith(("WIN", "LOSS", "BREAK-EVEN", "PARTIAL")):
-            rows.append((t.get("pair", "?"), float(t.get("r_result") or 0.0)))
+            rows.append((t.get("pair", "?"), trade_r_value(t)))
     if not rows:
         return ""
     n = len(rows)
@@ -726,11 +921,22 @@ def perf_summary(history):
 
 
 def format_scorecard(history, updates):
-    st = history["stats"]
-    w, l, be = st["wins"], st["losses"], st.get("be", 0)
-    decided = w + l
-    wr = (w / decided * 100.0) if decided > 0 else 0.0
-    header = f"🏆 **Wins:** {w} | 💰 **Partial/BE:** {be} | ❌ **Losses:** {l} | 🎯 **Win Rate:** {wr:.1f}% | 📈 **Net:** {st['net_r']:+.1f}R"
+    closed = [t for t in history.get("closed_trades", []) if str(t.get("result", "")).startswith(("WIN", "LOSS", "BREAK-EVEN", "PARTIAL"))]
+    if closed:
+        fw = sum(1 for t in closed if str(t.get("result", "")).startswith("WIN"))
+        pw = sum(1 for t in closed if str(t.get("result", "")).startswith("PARTIAL"))
+        be_only = sum(1 for t in closed if str(t.get("result", "")).startswith("BREAK-EVEN"))
+        ls = sum(1 for t in closed if str(t.get("result", "")).startswith("LOSS"))
+        net_r = sum(trade_r_value(t) for t in closed)
+        decided = fw + pw + ls
+        wr = ((fw + pw) / decided * 100.0) if decided > 0 else 0.0
+        header = (
+            f"🏆 **Full Win:** {fw} | 💰 **Partial:** {pw} | 🟰 **BE:** {be_only} | ❌ **Loss:** {ls} | "
+            f"🎯 **Win Rate:** {wr:.1f}% | 📈 **Net:** {net_r:+.2f}R"
+        )
+    else:
+        st = history["stats"]
+        header = f"🏆 **Wins:** {st['wins']} | 🟰 **BE:** {st.get('be', 0)} | ❌ **Losses:** {st['losses']} | 📈 **Net:** {st['net_r']:+.1f}R"
     perf = perf_summary(history)
     if perf:
         header += "\n" + perf
@@ -739,9 +945,21 @@ def format_scorecard(history, updates):
     return header + "\n• *Abhi koi pichli active trade tracked nahi hai (agla A+ APPROVED signal khud track hoga).*"
 
 
-def maybe_post_weekly_equity(history, now):
-    """Every Sunday PKT, posts a visual Equity Curve chart and session analytics."""
-    if now.weekday() != 6:
+def session_summary(trades):
+    stats = {}
+    for t in trades:
+        s = t.get("session") or session_of(t.get("ts", 0))
+        r = trade_r_value(t)
+        cnt, net = stats.get(s, (0, 0.0))
+        stats[s] = (cnt + 1, net + r)
+    if not stats:
+        return ""
+    return " | ".join(f"{s}: `{c}` trades, `{n:+.2f}R`" for s, (c, n) in sorted(stats.items()))
+
+
+def maybe_post_weekly_equity(history, now, now_ts):
+    """Weekend (Sat/Sun PKT) par ek baar: equity curve chart + session analytics."""
+    if now.weekday() < 5:
         return
     week_key = now.strftime("%Y-W%W")
     if history["meta"].get("last_weekly_report") == week_key:
@@ -750,12 +968,12 @@ def maybe_post_weekly_equity(history, now):
     if len(closed) < 3:
         return
 
-    history["meta"]["last_weekly_report"] = week_key
-    save_history(history)
+    week_trades = [t for t in closed if int(t.get("closed_ts") or 0) >= now_ts - 7 * 86400]
+    week_net = round(sum(trade_r_value(t) for t in week_trades), 2)
 
     cum = [0.0]
     for t in closed:
-        cum.append(round(cum[-1] + float(t.get("r_result") or 0.0), 2))
+        cum.append(round(cum[-1] + trade_r_value(t), 2))
 
     eq_path = "weekly_equity.png"
     try:
@@ -764,7 +982,7 @@ def maybe_post_weekly_equity(history, now):
         ax.set_facecolor("#131722")
         ax.plot(range(len(cum)), cum, color="#00e676", linewidth=2.4, marker="o", markersize=4)
         ax.axhline(0, color="#64748b", linestyle="--", linewidth=1)
-        ax.set_title("Weekly Cumulative Performance (Net R)", color="#ffffff", fontsize=12, fontweight="bold")
+        ax.set_title(f"Equity Curve — last {len(closed)} closed trades (Net R)", color="#ffffff", fontsize=12, fontweight="bold")
         ax.tick_params(colors="#b2b5be")
         ax.grid(True, color="#2a2e39", linewidth=0.5)
         for sp in ax.spines.values():
@@ -776,22 +994,35 @@ def maybe_post_weekly_equity(history, now):
         plt.close("all")
         eq_path = None
 
-    post_discord(
-        f"📅 **SUNDAY WEEKLY PERFORMANCE REPORT ({now.strftime('%d %b %Y')})**\n"
-        f"{perf_summary(history)}\n"
-        f"• Total Closed Trades: `{len(closed)}` | Net Growth: `{cum[-1]:+.2f}R` (~`${cum[-1] * RISK_USD:+.0f}`)",
-        eq_path,
-        "📈 **Weekly Equity Curve (R-Multiple)**",
-    )
+    history["meta"]["last_weekly_report"] = week_key
+    save_history(history)
+    sess = session_summary(week_trades)
+    try:
+        post_discord(
+            f"📅 **WEEKLY PERFORMANCE REPORT ({now.strftime('%d %b %Y')})**\n"
+            f"{perf_summary(history)}\n"
+            f"• Is hafte ki closed trades: `{len(week_trades)}` | Hafte ka Net: `{week_net:+.2f}R` (~`${week_net * RISK_USD:+.0f}`)\n"
+            f"• All-time (last {len(closed)}) Net: `{cum[-1]:+.2f}R`"
+            + (f"\n• **Session Analytics (is hafte):** {sess}" if sess else ""),
+            eq_path,
+            "📈 **Equity Curve (R-Multiple)**",
+        )
+    except Exception as e:
+        print("Weekly report post failed:", e)
+        history["meta"].pop("last_weekly_report", None)
+        save_history(history)
 
 
+# ==========================================
+# TRADE PLAN
+# ==========================================
 def build_validated_plan(s1, pair, action, md):
     info = ASSETS[pair]
     live = md["price"]
     atr = max(md["t1h"]["atr"], 1e-6)
     sl = safe_float(s1.get("sl"))
-    if sl is None:
-        return None, "AI ne SL nahi diya"
+    if sl is None or sl <= 0:
+        return None, "AI ne valid SL nahi diya"
     entry = round(live, info["digits"])
     if action == "BUY" and not sl < entry:
         return None, "BUY ke liye SL entry se neeche hona chahiye"
@@ -799,33 +1030,54 @@ def build_validated_plan(s1, pair, action, md):
         return None, "SELL ke liye SL entry se upar hona chahiye"
     sl_dist = abs(entry - sl)
     if sl_dist < 1.1 * atr:
-        return None, "SL bohat tight hai (1.1x 1H ATR se kam)"
+        return None, f"SL bohat tight hai ({sl_dist / atr:.2f}x 1H ATR < 1.1x)"
     if sl_dist > 3.0 * atr:
-        return None, "SL bohat door hai (3x 1H ATR se zyada)"
+        return None, f"SL bohat door hai ({sl_dist / atr:.2f}x 1H ATR > 3.0x)"
+
     tp1 = entry + 1.0 * sl_dist if action == "BUY" else entry - 1.0 * sl_dist
     tp = entry + TARGET_RR * sl_dist if action == "BUY" else entry - TARGET_RR * sl_dist
     eff_dist = sl_dist + info["spread"]
-    lot = math.floor(RISK_USD / (eff_dist * info["contract"]) * 100.0) / 100.0
-    if lot < 0.02:
-        lot = 0.02  # Minimum 0.02 lot taake +1R par 50% (0.01) partial close ho sake
-    actual_risk = lot * eff_dist * info["contract"]
-    if actual_risk > RISK_USD * 1.8:
+    if eff_dist <= 0:
+        return None, "Invalid SL distance"
+
+    # Exact integer-cent lot calculation — never bumps 0.01 up to 0.02 above target risk
+    raw_lot = math.floor((RISK_USD / (eff_dist * info["contract"])) * 100.0 + 1e-9) / 100.0
+    if raw_lot >= 0.01:
+        lot = raw_lot
+    else:
         lot = 0.01
-        actual_risk = lot * eff_dist * info["contract"]
-    if actual_risk > RISK_USD * 1.8:
-        return None, f"Minimum lot bhi risk limit se zyada hai (~${actual_risk:.1f})"
+    actual_risk = lot * eff_dist * info["contract"]
+    if actual_risk > RISK_USD * MAX_RISK_MULTIPLIER:
+        return None, f"Minimum 0.01 lot bhi risk cap (${RISK_USD * MAX_RISK_MULTIPLIER:.1f}) se zyada hai (~${actual_risk:.1f})"
+
+    lot_units = int(round(lot * 100))
+    partial = lot_units >= 2
+    partial_units = (lot_units // 2) if partial else 0
+    partial_lot = partial_units / 100.0
+    runner_lot = (lot_units - partial_units) / 100.0
+    partial_frac = (partial_units / lot_units) if partial else 0.0
+
     return {
         "entry": entry, "sl": round(sl, info["digits"]),
         "tp1": round(tp1, info["digits"]), "tp": round(tp, info["digits"]),
-        "rr": TARGET_RR, "lot": lot, "risk": actual_risk,
+        "rr": TARGET_RR, "lot": round(lot, 2), "risk": actual_risk,
+        "sl_atr_mult": round(sl_dist / atr, 2),
+        "partial": partial, "partial_lot": round(partial_lot, 2),
+        "runner_lot": round(runner_lot, 2), "partial_frac": round(partial_frac, 4),
     }, ""
 
 
+# ==========================================
+# MAIN
+# ==========================================
 def main():
     now = datetime.now(PKT)
     now_ts = int(time.time())
     today_pkt = now.strftime("%Y-%m-%d")
     now_str = now.strftime("%a %d %b %Y — %I:%M %p PKT")
+    event_name = os.getenv("GITHUB_EVENT_NAME", "local")
+    is_manual = event_name == "workflow_dispatch"
+
     news_text, news_danger = fetch_usd_news(now)
     dxy_info = fetch_dxy_context()
 
@@ -844,7 +1096,7 @@ def main():
     scorecard_text = format_scorecard(history, trade_updates)
     has_events = any(k in u for u in trade_updates for k in ("TP2 HIT", "SL HIT", "PARTIAL", "BREAK-EVEN", "EXPIRED"))
 
-    maybe_post_weekly_equity(history, now)
+    maybe_post_weekly_equity(history, now, now_ts)
 
     daily_locked, daily_r, _daily_losses = check_daily_loss_lock(history, today_pkt)
     open_limit = len(history["open_trades"]) >= MAX_OPEN_TRADES
@@ -854,12 +1106,15 @@ def main():
     in_killzone = (KILLZONE_START <= hour_dec <= KILLZONE_END) and not is_weekend
     qualified_pairs = {k: v for k, v in market_map.items() if v["gate_dir"] in ("BUY", "SELL")}
 
+    eff_cooldown_h = max(NO_TRADE_COOLDOWN_H, 24.0) if (is_weekend and NO_TRADE_COOLDOWN_H > 0) else NO_TRADE_COOLDOWN_H
+    print(f"Event: {event_name} | Killzone: {in_killzone} | Qualified: {list(qualified_pairs.keys())} | Cooldown: {eff_cooldown_h}h")
+
     if not in_killzone or news_danger or daily_locked or open_limit or not qualified_pairs:
         reasons = []
         if is_weekend:
             reasons.append("Weekend — market band hai")
         if news_danger:
-            reasons.append("High-Impact USD News window active (±90 min)")
+            reasons.append("High-Impact USD News window active (90 min pehle se 60 min baad tak)")
         if daily_locked:
             reasons.append(f"Daily Loss Lock active ({daily_r:+.1f}R)")
         if open_limit:
@@ -871,14 +1126,20 @@ def main():
 
         log_signal(history, now_str, "NO TRADE", " ; ".join(reasons))
         meta = history["meta"]
+        last_nt = int(meta.get("last_no_trade_ts", 0))
+        mins_since = (now_ts - last_nt) / 60.0 if last_nt > 0 else 99999.0
+
         quiet = (
-            NO_TRADE_COOLDOWN_H > 0 and not has_events
-            and (now_ts - int(meta.get("last_no_trade_ts", 0))) < NO_TRADE_COOLDOWN_H * 3600
+            (not is_manual)
+            and eff_cooldown_h > 0
+            and not has_events
+            and (now_ts - last_nt) < eff_cooldown_h * 3600
         )
         if quiet:
+            print(f"Cooldown active ({mins_since:.0f} min since last NO TRADE < {eff_cooldown_h}h) — Discord alert skipped.")
             save_history(history)
             return
-        meta["last_no_trade_ts"] = now_ts
+
         save_history(history)
 
         diag_lines = []
@@ -890,10 +1151,11 @@ def main():
             )
         diag_txt = "\n".join(diag_lines)
 
+        mode_tag = " *(Manual Check)*" if is_manual else ""
         chart_pair = "GOLD" if "GOLD" in market_map else next(iter(market_map))
         chart_path = generate_chart_png(chart_pair, market_map[chart_pair])
         msg = (
-            f"🔔 **GOLD & SILVER A+ AUTO ALERT — {now_str}**\n"
+            f"🔔 **GOLD & SILVER A+ AUTO ALERT{mode_tag} — {now_str}**\n"
             f"💼 Account: **${ACCOUNT_BALANCE:,.0f}** | Target Risk: **${RISK_USD:,.0f}** | 💵 {dxy_info['label']}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"📊 **AUTO WIN/LOSS SCORECARD**\n{scorecard_text}\n"
@@ -907,21 +1169,24 @@ def main():
             f"🔎 **LIVE DIAGNOSTIC**\n{diag_txt}"
         )
         post_discord(msg, chart_path, f"📊 **{ASSETS[chart_pair]['name']} — 1H Market Structure**")
+        # Only start cooldown after Discord delivery succeeded
+        meta["last_no_trade_ts"] = now_ts
+        save_history(history)
         return
 
     market_text = "\n".join(v["text"] for v in qualified_pairs.values())
     p1 = (
-        "You are an institutional Gold & Silver analyst. The Python Confluence Gate (1D+4H+1H EMA Structure + DXY + 15M Rejection) has verified an A+ setup.\n"
+        "You are an institutional Gold & Silver analyst. The Python Confluence Gate (1D+4H+1H EMA Structure + DXY + 15M Closed-Candle Rejection) has verified an A+ setup.\n"
         f"Current Time: {now_str}. Account Balance: ${ACCOUNT_BALANCE:.2f} | Target Risk: ${RISK_USD:.2f}.\n"
         "Pick AT MOST ONE pair from the qualified pairs below and match its HARD CONFLUENCE GATE direction.\n"
-        "Execution is MARKET NOW at current price. Place SL beyond 1H swing structure (1.2x to 2.5x 1H ATR).\n\n"
+        "Execution is MARKET NOW at current price. Place SL strictly inside the Allowed SL range (beyond 1H swing structure).\n\n"
         f"QUALIFIED MARKET DATA:\n{market_text}\n\n"
         "Return strict JSON:\n"
         '{"action": "BUY or SELL", "pair": "GOLD or SILVER", "order_type": "Market Now", '
         '"entry": 0.0, "sl": 0.0, "tp": 0.0, "why": "2 crisp lines", "urdu_instruction": "2-3 simple MT5 steps in Roman Urdu"}'
     )
     try:
-        s1, s1_model = ask_groq_json(p1)
+        s1, s1_model = ask_primary_json(p1)
     except Exception as e:
         log_signal(history, now_str, "AI ERROR", str(e)[:200])
         save_history(history)
@@ -933,7 +1198,9 @@ def main():
     pair = "GOLD" if "GOLD" in pair_raw else ("SILVER" if "SILVER" in pair_raw else "NONE")
 
     plan, reject_reason = None, ""
-    if pair in qualified_pairs and action == qualified_pairs[pair]["gate_dir"]:
+    if action not in ("BUY", "SELL"):
+        reject_reason = "AI ne is waqt koi trade lene se mana kar diya (NO TRADE)"
+    elif pair in qualified_pairs and action == qualified_pairs[pair]["gate_dir"]:
         plan, reject_reason = build_validated_plan(s1, pair, action, qualified_pairs[pair])
     else:
         reject_reason = "AI ka pair/direction Confluence Gate se match nahi karta"
@@ -941,23 +1208,42 @@ def main():
     entry = sl = tp1 = tp = None
     lot_str, verdict, s2, auditor = "N/A", "REJECTED", {}, "N/A"
     valid_levels = plan is not None
+    footer_note = "⚠️ *TP1 (+1R) par partial lot close karein aur baqi ka SL Entry par rakh dein.*"
 
     if valid_levels:
         entry, sl, tp1, tp = plan["entry"], plan["sl"], plan["tp1"], plan["tp"]
-        half_lot = round(plan["lot"] / 2.0, 2)
-        lot_str = f"`{plan['lot']:.2f}` lot *(50% `{half_lot:.2f}` @ TP1 +1R, baqi `{half_lot:.2f}` @ TP2 | Risk ~${plan['risk']:.1f})*"
+        pct = int(round(plan["partial_frac"] * 100))
+        if plan["partial"]:
+            lot_str = (
+                f"`{plan['lot']:.2f}` lot *(TP1 par `{plan['partial_lot']:.2f}` [{pct}%] close, "
+                f"baqi `{plan['runner_lot']:.2f}` TP2 tak | Risk ~${plan['risk']:.1f})*"
+            )
+        else:
+            lot_str = (
+                f"`{plan['lot']:.2f}` lot *(chota lot: partial close nahi — +1R par SL Entry par shift karein, "
+                f"TP2 par poori close | Risk ~${plan['risk']:.1f})*"
+            )
+            footer_note = "⚠️ *Lot 0.01 hai: +1R par SL Entry par shift karein, TP2 par poori trade close hogi.*"
+        if pair == "SILVER":
+            lot_str += " *(5000 oz/lot assumption — broker contract size check karein)*"
+
         trade_for_audit = dict(s1)
-        trade_for_audit.update({"entry": entry, "sl": sl, "tp": tp, "action": action, "pair": pair})
+        trade_for_audit.update({
+            "entry": entry, "sl": sl, "tp": tp, "action": action, "pair": pair,
+            "lot": plan["lot"], "actual_risk_usd": round(plan["risk"], 2),
+            "sl_atr_multiple": plan["sl_atr_mult"], "dxy": dxy_info["label"],
+        })
         p2 = (
             "You are a strict Prop-Firm Risk Manager auditing an A+ Gold/Silver setup. "
-            f"Reject if SL < 1.1x 1H ATR or if trade fights DXY/higher-timeframe trend.\n"
+            "Reject if SL < 1.1x 1H ATR, risk > 1.25x target risk, or trade fights DXY/higher-timeframe structure.\n"
             f"DATA:\n{market_text}\nPROPOSAL:\n{json.dumps(trade_for_audit)}\n"
             'Return strict JSON: {"verdict": "APPROVED or REJECTED", "confidence": "1-10", "risk_warning": "1 short line", "urdu_decision": "2 lines in Roman Urdu"}'
         )
         try:
             s2, auditor = ask_auditor_json(p2, exclude_groq_model=s1_model)
             verdict = str(s2.get("verdict", "REJECTED")).upper().strip()
-        except Exception:
+        except Exception as e:
+            print("Auditor unavailable:", str(e)[:150])
             s2, auditor, verdict = {}, "Auditor unavailable", "REJECTED (Auditor unavailable)"
     else:
         action = "NO TRADE"
@@ -970,11 +1256,17 @@ def main():
         if not already and len(history["open_trades"]) < MAX_OPEN_TRADES:
             history["open_trades"].append({
                 "id": now.strftime("%Y-%m-%d_%H%M"), "time_pkt": now_str, "ts": now_ts,
-                "pair": pair, "action": action, "entry": entry, "sl": sl, "tp": tp, "rr": plan["rr"], "be_alerted": False,
+                "pair": pair, "action": action, "entry": entry, "sl": sl, "tp": tp, "rr": plan["rr"],
+                "lot": plan["lot"], "partial": plan["partial"], "partial_lot": plan["partial_lot"],
+                "partial_frac": plan["partial_frac"], "session": session_of(now_ts), "be_alerted": False,
             })
-            tracked_note = "\n📌 *Signal Auto-Tracker mein save ho gaya — +1R par 50% Partial Profit & Break-Even alert khud aayega.*"
+            if plan["partial"]:
+                tracked_note = "\n📌 *Signal Auto-Tracker mein save ho gaya — +1R par Partial Profit & Break-Even alert khud aayega.*"
+            else:
+                tracked_note = "\n📌 *Signal Auto-Tracker mein save ho gaya — +1R par Break-Even (SL Entry) alert khud aayega.*"
     elif valid_levels:
         tracked_note = "\n⛔ *Auditor ne approve nahi kiya — trade na kholain.*"
+        footer_note = "⚠️ *Ye signal approve NAHI hua — MT5 par trade na kholain.*"
 
     log_signal(history, now_str, "APPROVED" if approved else "REJECTED", f"{pair} {action} | {verdict}")
     save_history(history)
@@ -985,8 +1277,8 @@ def main():
     if valid_levels:
         plan_block = (
             f"📈 **A+ Trade Plan (Confluence + DXY + 15M Verified)**\n"
-            f"• **ACTION:** `{action}` | **PAIR:** `{pair}` | **ORDER:** Market Now\n"
-            f"• **ENTRY:** `{fmt(entry, d)}` | **SL:** `{fmt(sl, d)}` | **TP1 (50% @ +1R):** `{fmt(tp1, d)}` | **TP2 (Runner):** `{fmt(tp, d)}`\n"
+            f"• **ACTION:** `{action}` | **PAIR:** `{pair}` | **ORDER:** Market Now *(Analyst: {s1_model})*\n"
+            f"• **ENTRY:** `{fmt(entry, d)}` | **SL:** `{fmt(sl, d)}` *({plan['sl_atr_mult']}x ATR)* | **TP1 (+1R):** `{fmt(tp1, d)}` | **TP2 (Runner):** `{fmt(tp, d)}`\n"
             f"• **VERIFIED LOT SIZE:** {lot_str}\n"
             f"• **WHY:** {s1.get('why', '')}\n"
             f"• **URDU STEPS:** {s1.get('urdu_instruction', '')}\n\n"
@@ -1001,6 +1293,7 @@ def main():
             f"• **REASON:** {reject_reason}\n"
             f"• **URDU DECISION:** AI ka plan risk rules par poora nahi utra. MT5 par koi trade na kholain.\n"
         )
+        footer_note = "⚠️ *Koi valid A+ trade nahi bani — MT5 par trade na kholain.*"
 
     msg = (
         f"🔔 **GOLD & SILVER A+ AUTO ALERT — {now_str}**\n"
@@ -1012,7 +1305,7 @@ def main():
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"{plan_block}"
         f"━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"⚠️ *TP1 (+1R) par 50% lot close karein aur baqi ka SL Entry par rakh dein.*"
+        f"{footer_note}"
     )
     post_discord(msg, chart_path, f"📊 **{ASSETS[chart_pair]['name']} — 1H A+ Setup Chart**")
 
