@@ -336,10 +336,15 @@
       "time": "Sat 19 Dec 2026 \u2014 10:52 PM PKT",
       "decision": "NO TRADE",
       "detail": "Weekend \u2014 market band hai ; GOLD: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya. | SILVER: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya."
+    },
+    {
+      "time": "Mon 21 Dec 2026 \u2014 01:27 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (01:27 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya. | SILVER: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1797702763,
+    "last_no_trade_ts": 1797798464,
     "last_weekly_report": "2026-W50"
   }
 }
