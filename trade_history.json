@@ -369,10 +369,15 @@
       "time": "Mon 21 Dec 2026 \u2014 10:03 PM PKT",
       "decision": "APPROVED",
       "detail": "GOLD SELL | APPROVED"
+    },
+    {
+      "time": "Tue 22 Dec 2026 \u2014 02:15 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Pehle se 1 trade open hai (limit 1) ; Off-Killzone hour (02:15 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M closed candle abhi green/weak hai (bearish rejection candle ka intezar) | SILVER: 15M closed candle abhi green/weak hai (bearish rejection candle ka intezar)"
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1797798464,
+    "last_no_trade_ts": 1797887718,
     "last_weekly_report": "2026-W50"
   }
 }
