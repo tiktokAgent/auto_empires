@@ -6,7 +6,25 @@
     "net_r": 2.19,
     "be": 0
   },
-  "open_trades": [],
+  "open_trades": [
+    {
+      "id": "2026-12-21_2203",
+      "time_pkt": "Mon 21 Dec 2026 \u2014 10:03 PM PKT",
+      "ts": 1797872632,
+      "pair": "GOLD",
+      "action": "SELL",
+      "entry": 3625.8,
+      "sl": 3645.0,
+      "tp": 3577.8,
+      "rr": 2.5,
+      "lot": 0.01,
+      "partial": false,
+      "partial_lot": 0.0,
+      "partial_frac": 0.0,
+      "session": "New York",
+      "be_alerted": false
+    }
+  ],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
@@ -346,6 +364,11 @@
       "time": "Mon 21 Dec 2026 \u2014 06:33 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (06:33 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain"
+    },
+    {
+      "time": "Mon 21 Dec 2026 \u2014 10:03 PM PKT",
+      "decision": "APPROVED",
+      "detail": "GOLD SELL | APPROVED"
     }
   ],
   "meta": {
