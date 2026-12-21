@@ -341,6 +341,11 @@
       "time": "Mon 21 Dec 2026 \u2014 01:27 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (01:27 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya. | SILVER: Market band ya data purana (stale) hai \u2014 signal nahi liya gaya."
+    },
+    {
+      "time": "Mon 21 Dec 2026 \u2014 06:33 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (06:33 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain"
     }
   ],
   "meta": {
