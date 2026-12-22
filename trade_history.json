@@ -4,25 +4,25 @@
     "losses": 5,
     "expired": 0,
     "net_r": 2.19,
-    "be": 0
+    "be": 1
   },
   "open_trades": [
     {
-      "id": "2026-12-21_2203",
-      "time_pkt": "Mon 21 Dec 2026 \u2014 10:03 PM PKT",
-      "ts": 1797872632,
-      "pair": "GOLD",
+      "id": "2026-12-22_2014",
+      "time_pkt": "Tue 22 Dec 2026 \u2014 08:14 PM PKT",
+      "ts": 1797952444,
+      "pair": "SILVER",
       "action": "SELL",
-      "entry": 3625.8,
-      "sl": 3645.0,
-      "tp": 3577.8,
+      "entry": 41.446,
+      "sl": 41.9,
+      "tp": 40.311,
       "rr": 2.5,
       "lot": 0.01,
       "partial": false,
       "partial_lot": 0.0,
       "partial_frac": 0.0,
       "session": "New York",
-      "be_alerted": true
+      "be_alerted": false
     }
   ],
   "closed_trades": [
@@ -137,6 +137,27 @@
       "r_result": -1.0,
       "closed_ts": 1796383026,
       "closed_date_pkt": "2026-12-04"
+    },
+    {
+      "id": "2026-12-21_2203",
+      "time_pkt": "Mon 21 Dec 2026 \u2014 10:03 PM PKT",
+      "ts": 1797872632,
+      "pair": "GOLD",
+      "action": "SELL",
+      "entry": 3625.8,
+      "sl": 3645.0,
+      "tp": 3577.8,
+      "rr": 2.5,
+      "lot": 0.01,
+      "partial": false,
+      "partial_lot": 0.0,
+      "partial_frac": 0.0,
+      "session": "New York",
+      "be_alerted": true,
+      "result": "BREAK-EVEN (0.0R)",
+      "r_result": 0.0,
+      "closed_ts": 1797952444,
+      "closed_date_pkt": "2026-12-22"
     }
   ],
   "signal_log": [
@@ -379,6 +400,11 @@
       "time": "Tue 22 Dec 2026 \u2014 08:30 AM PKT",
       "decision": "NO TRADE",
       "detail": "Pehle se 1 trade open hai (limit 1) ; Off-Killzone hour (08:30 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain"
+    },
+    {
+      "time": "Tue 22 Dec 2026 \u2014 08:14 PM PKT",
+      "decision": "APPROVED",
+      "detail": "SILVER SELL | APPROVED"
     }
   ],
   "meta": {
