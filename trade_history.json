@@ -22,7 +22,7 @@
       "partial_lot": 0.0,
       "partial_frac": 0.0,
       "session": "New York",
-      "be_alerted": false
+      "be_alerted": true
     }
   ],
   "closed_trades": [
@@ -374,10 +374,15 @@
       "time": "Tue 22 Dec 2026 \u2014 02:15 AM PKT",
       "decision": "NO TRADE",
       "detail": "Pehle se 1 trade open hai (limit 1) ; Off-Killzone hour (02:15 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M closed candle abhi green/weak hai (bearish rejection candle ka intezar) | SILVER: 15M closed candle abhi green/weak hai (bearish rejection candle ka intezar)"
+    },
+    {
+      "time": "Tue 22 Dec 2026 \u2014 08:30 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Pehle se 1 trade open hai (limit 1) ; Off-Killzone hour (08:30 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain"
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1797887718,
+    "last_no_trade_ts": 1797910232,
     "last_weekly_report": "2026-W50"
   }
 }
