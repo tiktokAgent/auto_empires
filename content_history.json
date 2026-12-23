@@ -2,14 +2,19 @@
   "islamic_topics": [
     "The Cave of the Spider and Dove: A Hidden Miracle",
     "The Golden Inscription: Nature's Living Seal",
-    "Sulaiman's Hoopoe: The Sky‑Sent Messenger"
+    "Sulaiman's Hoopoe: The Sky‑Sent Messenger",
+    "The Silent Guardian: Yaqub's Dream & The Lost Wolf"
   ],
   "story_titles": [
     "The Race of Hope",
     "Journey of Unconditional Love",
-    "The Warmth Between Two Hearts"
+    "The Warmth Between Two Hearts",
+    "A Silent Promise"
   ],
   "mystery_titles": [],
-  "pending_islamic_part2": null,
-  "run_count": 3
+  "pending_islamic_part2": {
+    "title": "The Silent Guardian: Yaqub's Dream & The Lost Wolf",
+    "cliffhanger": "The wolf's eyes glow in the dark cave as the Quranic verse about the lion's stripes appears in the shadows, leading to the discovery of the lost brother's identity in Part 2."
+  },
+  "run_count": 4
 }
