@@ -4,27 +4,9 @@
     "losses": 5,
     "expired": 0,
     "net_r": 2.19,
-    "be": 2
+    "be": 3
   },
-  "open_trades": [
-    {
-      "id": "2026-12-23_2003",
-      "time_pkt": "Wed 23 Dec 2026 \u2014 08:03 PM PKT",
-      "ts": 1798038231,
-      "pair": "GOLD",
-      "action": "SELL",
-      "entry": 3582.89,
-      "sl": 3598.0,
-      "tp": 3545.11,
-      "rr": 2.5,
-      "lot": 0.01,
-      "partial": false,
-      "partial_lot": 0.0,
-      "partial_frac": 0.0,
-      "session": "New York",
-      "be_alerted": false
-    }
-  ],
+  "open_trades": [],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
@@ -179,6 +161,27 @@
       "r_result": 0.0,
       "closed_ts": 1798038231,
       "closed_date_pkt": "2026-12-23"
+    },
+    {
+      "id": "2026-12-23_2003",
+      "time_pkt": "Wed 23 Dec 2026 \u2014 08:03 PM PKT",
+      "ts": 1798038231,
+      "pair": "GOLD",
+      "action": "SELL",
+      "entry": 3582.89,
+      "sl": 3598.0,
+      "tp": 3545.11,
+      "rr": 2.5,
+      "lot": 0.01,
+      "partial": false,
+      "partial_lot": 0.0,
+      "partial_frac": 0.0,
+      "session": "New York",
+      "be_alerted": false,
+      "result": "BREAK-EVEN (0.0R)",
+      "r_result": 0.0,
+      "closed_ts": 1798053262,
+      "closed_date_pkt": "2026-12-24"
     }
   ],
   "signal_log": [
@@ -441,10 +444,15 @@
       "time": "Wed 23 Dec 2026 \u2014 08:03 PM PKT",
       "decision": "APPROVED",
       "detail": "GOLD SELL | APPROVED"
+    },
+    {
+      "time": "Thu 24 Dec 2026 \u2014 12:14 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (12:14 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain"
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1797994545,
+    "last_no_trade_ts": 1798053262,
     "last_weekly_report": "2026-W50"
   }
 }
