@@ -4,18 +4,18 @@
     "losses": 5,
     "expired": 0,
     "net_r": 2.19,
-    "be": 1
+    "be": 2
   },
   "open_trades": [
     {
-      "id": "2026-12-22_2014",
-      "time_pkt": "Tue 22 Dec 2026 \u2014 08:14 PM PKT",
-      "ts": 1797952444,
-      "pair": "SILVER",
+      "id": "2026-12-23_2003",
+      "time_pkt": "Wed 23 Dec 2026 \u2014 08:03 PM PKT",
+      "ts": 1798038231,
+      "pair": "GOLD",
       "action": "SELL",
-      "entry": 41.446,
-      "sl": 41.9,
-      "tp": 40.311,
+      "entry": 3582.89,
+      "sl": 3598.0,
+      "tp": 3545.11,
       "rr": 2.5,
       "lot": 0.01,
       "partial": false,
@@ -158,6 +158,27 @@
       "r_result": 0.0,
       "closed_ts": 1797952444,
       "closed_date_pkt": "2026-12-22"
+    },
+    {
+      "id": "2026-12-22_2014",
+      "time_pkt": "Tue 22 Dec 2026 \u2014 08:14 PM PKT",
+      "ts": 1797952444,
+      "pair": "SILVER",
+      "action": "SELL",
+      "entry": 41.446,
+      "sl": 41.9,
+      "tp": 40.311,
+      "rr": 2.5,
+      "lot": 0.01,
+      "partial": false,
+      "partial_lot": 0.0,
+      "partial_frac": 0.0,
+      "session": "New York",
+      "be_alerted": false,
+      "result": "BREAK-EVEN (0.0R)",
+      "r_result": 0.0,
+      "closed_ts": 1798038231,
+      "closed_date_pkt": "2026-12-23"
     }
   ],
   "signal_log": [
@@ -415,6 +436,11 @@
       "time": "Wed 23 Dec 2026 \u2014 07:55 AM PKT",
       "decision": "NO TRADE",
       "detail": "Pehle se 1 trade open hai (limit 1) ; Off-Killzone hour (07:55 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M closed candle abhi green/weak hai (bearish rejection candle ka intezar) | SILVER: 15M closed candle abhi green/weak hai (bearish rejection candle ka intezar)"
+    },
+    {
+      "time": "Wed 23 Dec 2026 \u2014 08:03 PM PKT",
+      "decision": "APPROVED",
+      "detail": "GOLD SELL | APPROVED"
     }
   ],
   "meta": {
