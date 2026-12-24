@@ -459,6 +459,11 @@
       "time": "Thu 24 Dec 2026 \u2014 08:00 PM PKT",
       "decision": "NO TRADE",
       "detail": "GOLD: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai. | SILVER: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai."
+    },
+    {
+      "time": "Fri 25 Dec 2026 \u2014 12:07 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (12:07 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai. | SILVER: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai."
     }
   ],
   "meta": {
