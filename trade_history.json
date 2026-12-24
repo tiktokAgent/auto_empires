@@ -449,10 +449,15 @@
       "time": "Thu 24 Dec 2026 \u2014 12:14 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (12:14 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain"
+    },
+    {
+      "time": "Thu 24 Dec 2026 \u2014 07:55 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (07:55 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Price 1H EMA50 se kaafi upar break ho chuki hai \u2014 SELL structure weak hai. | SILVER: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798053262,
+    "last_no_trade_ts": 1798080939,
     "last_weekly_report": "2026-W50"
   }
 }
