@@ -5,7 +5,8 @@
     "Sulaiman's Hoopoe: The Sky‑Sent Messenger",
     "The Silent Guardian: Yaqub's Dream & The Lost Wolf",
     "The Mark of Truth: From Shadow to Light",
-    "The Silent Iron Rain: Mountains as Pegs"
+    "The Silent Iron Rain: Mountains as Pegs",
+    "The Invisible Wall: Why Two Oceans Never Mix"
   ],
   "story_titles": [
     "The Race of Hope",
@@ -13,9 +14,13 @@
     "The Warmth Between Two Hearts",
     "A Silent Promise",
     "A Family's Sacrifice",
-    "Whispers of a Grandfather's Love"
+    "Whispers of a Grandfather's Love",
+    "The Last Stitch of Hope"
   ],
   "mystery_titles": [],
-  "pending_islamic_part2": null,
-  "run_count": 6
+  "pending_islamic_part2": {
+    "title": "The Invisible Wall: Why Two Oceans Never Mix",
+    "cliffhanger": "The water touches but never becomes one. What is the invisible barrier holding them apart? Find out in Part 2."
+  },
+  "run_count": 7
 }
