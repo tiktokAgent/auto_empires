@@ -8,7 +8,8 @@
     "The Silent Iron Rain: Mountains as Pegs",
     "The Invisible Wall: Why Two Oceans Never Mix",
     "The Invisible Wall: The Secret of Two Oceans",
-    "The Deep Ocean Prison: Yunus and the Great Whale"
+    "The Deep Ocean Prison: Yunus and the Great Whale",
+    "The Sleepers of the Cave & Their Loyal Guardian"
   ],
   "story_titles": [
     "The Race of Hope",
@@ -19,9 +20,13 @@
     "Whispers of a Grandfather's Love",
     "The Last Stitch of Hope",
     "The Old Man's Secret Gift",
-    "The Cobbler's Hidden Colors"
+    "The Cobbler's Hidden Colors",
+    "The Bakery's Quiet Promise"
   ],
   "mystery_titles": [],
-  "pending_islamic_part2": null,
-  "run_count": 9
+  "pending_islamic_part2": {
+    "title": "The Sleepers of the Cave & Their Loyal Guardian",
+    "cliffhanger": "They slept for centuries protected by divine light and a dog at the threshold. What happened when they finally woke? Part 2 pinned on profile."
+  },
+  "run_count": 10
 }
