@@ -494,10 +494,15 @@
       "time": "Mon 28 Dec 2026 \u2014 07:23 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (07:23 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai. | SILVER: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai."
+    },
+    {
+      "time": "Mon 28 Dec 2026 \u2014 11:02 PM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (11:02 PM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain"
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798406095,
+    "last_no_trade_ts": 1798480977,
     "last_weekly_report": "2026-W51"
   }
 }
