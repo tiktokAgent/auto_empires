@@ -509,10 +509,15 @@
       "time": "Tue 29 Dec 2026 \u2014 09:25 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (09:25 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Price 1H EMA50 se kaafi upar break ho chuki hai \u2014 SELL structure weak hai. | SILVER: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai."
+    },
+    {
+      "time": "Tue 29 Dec 2026 \u2014 08:54 PM PKT",
+      "decision": "NO TRADE",
+      "detail": "GOLD: Bearish structure lekin pullback zone mein nahi (RSI 28.2, EMA20 dist 2.19x ATR). | SILVER: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798518309,
+    "last_no_trade_ts": 1798559687,
     "last_weekly_report": "2026-W51"
   }
 }
