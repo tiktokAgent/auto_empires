@@ -504,10 +504,15 @@
       "time": "Tue 29 Dec 2026 \u2014 03:52 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (03:52 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M candle flat hai (confirmation nahi mili) | SILVER: 15M candle flat hai (confirmation nahi mili)"
+    },
+    {
+      "time": "Tue 29 Dec 2026 \u2014 09:25 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (09:25 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Price 1H EMA50 se kaafi upar break ho chuki hai \u2014 SELL structure weak hai. | SILVER: Structure conflict (1D:BEARISH | 4H:BEARISH | 1H:BULLISH) \u2014 alignment nahi hai."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798480977,
+    "last_no_trade_ts": 1798518309,
     "last_weekly_report": "2026-W51"
   }
 }
