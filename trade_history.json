@@ -6,7 +6,25 @@
     "net_r": 2.19,
     "be": 3
   },
-  "open_trades": [],
+  "open_trades": [
+    {
+      "id": "2026-12-30_2027",
+      "time_pkt": "Wed 30 Dec 2026 \u2014 08:27 PM PKT",
+      "ts": 1798644427,
+      "pair": "GOLD",
+      "action": "SELL",
+      "entry": 3549.25,
+      "sl": 3570.0,
+      "tp": 3497.38,
+      "rr": 2.5,
+      "lot": 0.01,
+      "partial": false,
+      "partial_lot": 0.0,
+      "partial_frac": 0.0,
+      "session": "New York",
+      "be_alerted": false
+    }
+  ],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
@@ -524,6 +542,11 @@
       "time": "Wed 30 Dec 2026 \u2014 08:00 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (08:00 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Bearish structure lekin pullback zone mein nahi (RSI 31.7, EMA20 dist 1.18x ATR). | SILVER: 15M candle par neeche se heavy buying wick (hammer) hai \u2014 SELL skip"
+    },
+    {
+      "time": "Wed 30 Dec 2026 \u2014 08:27 PM PKT",
+      "decision": "APPROVED",
+      "detail": "GOLD SELL | APPROVED"
     }
   ],
   "meta": {
