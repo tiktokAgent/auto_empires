@@ -519,10 +519,15 @@
       "time": "Wed 30 Dec 2026 \u2014 01:18 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (01:18 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Bearish structure lekin pullback zone mein nahi (RSI 21.7, EMA20 dist 2.70x ATR). | SILVER: Bearish structure lekin pullback zone mein nahi (RSI 26.7, EMA20 dist 2.31x ATR)."
+    },
+    {
+      "time": "Wed 30 Dec 2026 \u2014 08:00 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (08:00 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: Bearish structure lekin pullback zone mein nahi (RSI 31.7, EMA20 dist 1.18x ATR). | SILVER: 15M candle par neeche se heavy buying wick (hammer) hai \u2014 SELL skip"
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798559687,
+    "last_no_trade_ts": 1798599618,
     "last_weekly_report": "2026-W51"
   }
 }
