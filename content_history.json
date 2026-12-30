@@ -11,7 +11,8 @@
     "The Deep Ocean Prison: Yunus and the Great Whale",
     "The Sleepers of the Cave & Their Loyal Guardian",
     "The Miracle Awakening: The Sleepers of the Cave",
-    "The Valley of the Ants: The Secret Voice Beneath Our Feet"
+    "The Valley of the Ants: The Secret Voice Beneath Our Feet",
+    "The Red Sea Trap: At the Edge of Eternity"
   ],
   "story_titles": [
     "The Race of Hope",
@@ -25,9 +26,13 @@
     "The Cobbler's Hidden Colors",
     "The Bakery's Quiet Promise",
     "A Quiet Hand on a Lonely Bench",
-    "The Weight of a Single Cup"
+    "The Weight of a Single Cup",
+    "The Lantern in the Attic"
   ],
   "mystery_titles": [],
-  "pending_islamic_part2": null,
-  "run_count": 12
+  "pending_islamic_part2": {
+    "title": "The Red Sea Trap: At the Edge of Eternity",
+    "cliffhanger": "Trapped between Pharaoh's 600,000 advancing chariots and a roaring storm-ravaged ocean, a lone wooden staff is raised as lightning strikes—will the sea open in time?"
+  },
+  "run_count": 13
 }
