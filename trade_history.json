@@ -22,7 +22,7 @@
       "partial_lot": 0.0,
       "partial_frac": 0.0,
       "session": "New York",
-      "be_alerted": false
+      "be_alerted": true
     }
   ],
   "closed_trades": [
@@ -547,10 +547,15 @@
       "time": "Wed 30 Dec 2026 \u2014 08:27 PM PKT",
       "decision": "APPROVED",
       "detail": "GOLD SELL | APPROVED"
+    },
+    {
+      "time": "Thu 31 Dec 2026 \u2014 12:50 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "High-Impact USD News window active (90 min pehle se 60 min baad tak) ; Pehle se 1 trade open hai (limit 1) ; Off-Killzone hour (12:50 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SI"
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798599618,
+    "last_no_trade_ts": 1798660214,
     "last_weekly_report": "2026-W51"
   }
 }
