@@ -565,6 +565,11 @@
       "time": "Thu 31 Dec 2026 \u2014 08:37 PM PKT",
       "decision": "NO TRADE",
       "detail": "GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SILVER: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya."
+    },
+    {
+      "time": "Fri 01 Jan 2027 \u2014 01:05 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (01:05 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SILVER: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya."
     }
   ],
   "meta": {
