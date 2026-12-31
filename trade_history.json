@@ -4,27 +4,9 @@
     "losses": 5,
     "expired": 0,
     "net_r": 2.19,
-    "be": 3
+    "be": 4
   },
-  "open_trades": [
-    {
-      "id": "2026-12-30_2027",
-      "time_pkt": "Wed 30 Dec 2026 \u2014 08:27 PM PKT",
-      "ts": 1798644427,
-      "pair": "GOLD",
-      "action": "SELL",
-      "entry": 3549.25,
-      "sl": 3570.0,
-      "tp": 3497.38,
-      "rr": 2.5,
-      "lot": 0.01,
-      "partial": false,
-      "partial_lot": 0.0,
-      "partial_frac": 0.0,
-      "session": "New York",
-      "be_alerted": true
-    }
-  ],
+  "open_trades": [],
   "closed_trades": [
     {
       "id": "2026-11-24_1743",
@@ -200,6 +182,27 @@
       "r_result": 0.0,
       "closed_ts": 1798053262,
       "closed_date_pkt": "2026-12-24"
+    },
+    {
+      "id": "2026-12-30_2027",
+      "time_pkt": "Wed 30 Dec 2026 \u2014 08:27 PM PKT",
+      "ts": 1798644427,
+      "pair": "GOLD",
+      "action": "SELL",
+      "entry": 3549.25,
+      "sl": 3570.0,
+      "tp": 3497.38,
+      "rr": 2.5,
+      "lot": 0.01,
+      "partial": false,
+      "partial_lot": 0.0,
+      "partial_frac": 0.0,
+      "session": "New York",
+      "be_alerted": true,
+      "result": "BREAK-EVEN (0.0R)",
+      "r_result": 0.0,
+      "closed_ts": 1798686310,
+      "closed_date_pkt": "2026-12-31"
     }
   ],
   "signal_log": [
@@ -552,10 +555,15 @@
       "time": "Thu 31 Dec 2026 \u2014 12:50 AM PKT",
       "decision": "NO TRADE",
       "detail": "High-Impact USD News window active (90 min pehle se 60 min baad tak) ; Pehle se 1 trade open hai (limit 1) ; Off-Killzone hour (12:50 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SI"
+    },
+    {
+      "time": "Thu 31 Dec 2026 \u2014 08:05 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (08:05 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SILVER: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798660214,
+    "last_no_trade_ts": 1798686310,
     "last_weekly_report": "2026-W51"
   }
 }
