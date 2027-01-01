@@ -585,6 +585,11 @@
       "time": "Sat 02 Jan 2027 \u2014 01:17 AM PKT",
       "decision": "NO TRADE",
       "detail": "Weekend \u2014 market band hai ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SILVER: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya."
+    },
+    {
+      "time": "Sat 02 Jan 2027 \u2014 03:49 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Weekend \u2014 market band hai ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SILVER: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya."
     }
   ],
   "meta": {
