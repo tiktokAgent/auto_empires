@@ -570,10 +570,15 @@
       "time": "Fri 01 Jan 2027 \u2014 01:05 AM PKT",
       "decision": "NO TRADE",
       "detail": "Off-Killzone hour (01:05 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SILVER: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya."
+    },
+    {
+      "time": "Fri 01 Jan 2027 \u2014 08:15 AM PKT",
+      "decision": "NO TRADE",
+      "detail": "Off-Killzone hour (08:15 AM PKT) \u2014 sirf London/NY sessions mein A+ entries li jati hain ; GOLD: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya. | SILVER: 15M data nahi mila (sirf 1H fallback) \u2014 15M confirmation ke baghair signal nahi liya gaya."
     }
   ],
   "meta": {
-    "last_no_trade_ts": 1798731431,
+    "last_no_trade_ts": 1798773306,
     "last_weekly_report": "2026-W51"
   }
 }
