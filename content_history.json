@@ -14,7 +14,8 @@
     "The Valley of the Ants: The Secret Voice Beneath Our Feet",
     "The Red Sea Trap: At the Edge of Eternity",
     "The Parting of the Red Sea: The Fall of Pharaoh",
-    "The Infinite Well: A 1400-Year Old Secret"
+    "The Infinite Well: A 1400-Year Old Secret",
+    "The Miracle in the Rock: The She-Camel of Thamud"
   ],
   "story_titles": [
     "The Race of Hope",
@@ -31,9 +32,13 @@
     "The Weight of a Single Cup",
     "The Lantern in the Attic",
     "The Unravelled Sweater",
-    "The Sweetest Burden"
+    "The Sweetest Burden",
+    "A Red Flower in Winter"
   ],
   "mystery_titles": [],
-  "pending_islamic_part2": null,
-  "run_count": 15
+  "pending_islamic_part2": {
+    "title": "The Miracle in the Rock: The She-Camel of Thamud",
+    "cliffhanger": "Part 1 ends as nine wicked men draw their blades in the dark to harm the miraculous She-Camel, leaving her fate and divine punishment for Part 2."
+  },
+  "run_count": 16
 }
